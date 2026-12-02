@@ -21,8 +21,8 @@ Two changes to the app, in this order:
   plot, cells and run outputs, `runs.upload_in_use`, the `defaults.general` block of `/config` and
   the caps `upload_csv_bytes`, `csv_rows`, `csv_columns`, `general_nuggets_max` and
   `general_intermediate_max`.
-- Demos: iris and California housing (and their CSVs), and the AIS large set. The image keeps the
-  PBMC demo; `large.json` keeps nkg2a.
+- Demos: iris and California housing (and their CSVs), and the AIS large set. The manifest keeps
+  the PBMC demo, which the image no longer carries from 0.1.0a7; `large.json` keeps nkg2a.
 - Fixtures: the general runs r1, r2 and r4, the CSV uploads u1 and u2, the general jobs, the iris
   and housing demo loads and `POST__runs__general.json`.
 
@@ -47,7 +47,8 @@ Downloads (files, zip, CSV-injection quoting, path traversal), the no-absolute-p
 JOB/MANIFEST/PLOT key sets move from `test_general.py` onto a flow run in `test_flow.py`. Job
 mechanics (queue, cancel, timeout, restart, claims) run on gate jobs. Upload refusals, size caps,
 workspace expiry and the host check run on the 202 FCS file. CI's smoke script runs the flow path
-on the PBMC demo: load it, gate it, run it, then read the plot, the files and the zip.
+on the four PBMC files: upload them from the runner (from 0.1.0a7, since the image ships no
+datasets), gate them, run them, then read the plot, the files and the zip.
 
 ## 2. Datasets
 
@@ -118,12 +119,23 @@ Given names live in the workspace, so they survive a reload and a restart in loc
 
 - Explorer: the Uploads folder becomes Datasets. Each dataset is a folder row with its name and
   file count, its `diff` and channel count in the tooltip, and a warning mark when its stains
-  differ. A rename button beside the row turns the name into a text field: Enter saves, Escape
-  cancels without closing anything else.
+  differ. A click on the row opens the dataset's tab and its folder; the chevron before it folds
+  and unfolds the folder. A rename button beside the row turns the name into a text field: Enter
+  saves, Escape cancels without closing anything else.
+- Dataset tab: the name with the file count, colour channels, events and size; the `diff` and
+  any stain warning; the colour channels with their stains, folded; then the gate form with
+  every file of the dataset, each with its events and size. The files are ticked up to the
+  files-per-gate cap. While as many are ticked as a gate takes, a note says how many the cap
+  leaves unticked; while more are (after Select all, say), it says how many to untick. A file
+  that joins the dataset is ticked while the cap leaves room. Find populations gates the ticked
+  files, as on an upload's tab, and the gates already made from the dataset's files are linked.
+  The tab follows a rename, closes when the dataset has no file left, and stays on its dataset
+  through a workspace reload.
 - Upload tab: a Dataset line with the name, file count, `diff` and any stain warning.
 - Gate form: the file list shows only the opened file's dataset, the last batch is pre-ticked only
   within it, and a note counts the files in other datasets that are not shown and says why. A
-  stain warning shows when the ticked files' stains differ.
+  stain warning shows when the ticked files' stains differ. Files added from the form, with its
+  button or by a drop, are ticked when they are in its dataset and the cap leaves room.
 - Uploader: after a batch, a file that lands in a dataset of its own gets a toast naming its
   dataset and what it lacks or adds, shown after the batch's last refusal or failure toast.
 

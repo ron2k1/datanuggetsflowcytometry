@@ -17,10 +17,11 @@ const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(
 // Beside a box: its median, then its quartiles in brackets.
 export const boxLabel = s => `${fmt3(s.median)} [${fmt3(s.q1)}, ${fmt3(s.q3)}]`;
 
-// Over a box: its name, its five numbers to four digits, and the sampled cells it was drawn from.
-export const boxHover = (name, s, n) =>
+// Over a box: its name, its five numbers to four digits, then its cells, exact, and the sampled
+// cells it was drawn from: "6,782 cells · 745 sampled", or "745 sampled cells" without cells.
+export const boxHover = (name, s, n, cells) =>
   `<b>${esc(name)}</b><br>median ${fmtNum(s.median)}<br>quartiles ${span(s.q1, s.q3)}`
-  + `<br>whiskers ${span(s.lo, s.hi)}<br>${fmtInt(n)} sampled cells`;
+  + `<br>whiskers ${span(s.lo, s.hi)}<br>${cells == null ? `${fmtInt(n)} sampled cells` : `${fmtInt(cells)} cells · ${fmtInt(n)} sampled`}`;
 
 // Plotly gives a horizontal box's five numbers five labels piled over each other, so the boxes
 // take no hover and these points do: BOX_HOVER_POINTS per box, evenly from whisker to whisker at
@@ -44,7 +45,8 @@ const middle = s => (s ? [fmtNum(s.median), span(s.q1, s.q3)] : [NONE, NONE]);
 export const MARKER_HEAD = ['Marker', 'Cluster median', 'Cluster Q1 to Q3', 'Rest median', 'Rest Q1 to Q3'];
 export const markerRows = (labels, B) => B.map((b, j) => [labels[j], ...middle(b.all), ...middle(b.rest)]);
 
-// The one-marker table: the cluster, each group or file in it and the rest, with the sampled
-// cells each box was drawn from. rows: [{ label, s, n }], s null where there are too few cells.
-export const PART_HEAD = ['', 'Cells', 'Median', 'Q1 to Q3', 'Whiskers'];
-export const partRows = rows => rows.map(r => [r.label, fmtInt(r.n), ...middle(r.s), r.s ? span(r.s.lo, r.s.hi) : NONE]);
+// The one-marker table: the cluster, each group or file in it and the rest, with their cells,
+// exact, and the sampled cells each box was drawn from. rows: [{ label, s, n, cells }], s null
+// where too few cells were sampled, cells left out where it is not known.
+export const PART_HEAD = ['', 'Cells', 'Sampled', 'Median', 'Q1 to Q3', 'Whiskers'];
+export const partRows = rows => rows.map(r => [r.label, r.cells == null ? NONE : fmtInt(r.cells), fmtInt(r.n), ...middle(r.s), r.s ? span(r.s.lo, r.s.hi) : NONE]);

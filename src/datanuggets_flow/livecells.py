@@ -32,9 +32,9 @@ from datanuggets_flow._defaults import (
     LIVECELLS_RANGE_QUANTILES,
     LIVECELLS_SCHEMA,
 )
-from datanuggets_flow._pipeline.clustering import MIN_KEPT_EVENTS, _kept_cells
 from datanuggets_flow._pipeline.cofactor import NegativeTally, auto_cofactor
 from datanuggets_flow._pipeline.fcs import read_fcs
+from datanuggets_flow._pipeline.perfile import MIN_KEPT_EVENTS, _kept_cells
 from datanuggets_flow._pipeline.records import Cofactor, Reader
 from datanuggets_flow._pipeline.selection import pick_events
 from datanuggets_flow.exceptions import FlowError

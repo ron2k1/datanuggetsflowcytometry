@@ -1,7 +1,7 @@
 """The page's channel rules, app/web/shared/channels.js, run in Node against the package's own: the
-time channel, the default clustering channels (default_channels) and the two channels a gate
-takes when none are set (gate_channels), for the PBMC demo's channels and for files from
-instruments that name scatter otherwise or record none. The modules are copied beside a
+time channel, forward and side scatter, the default clustering channels (default_channels) and the
+two channels a gate takes when none are set (gate_channels), for the PBMC demo's channels and for
+files from instruments that name scatter otherwise or record none. The modules are copied beside a
 package.json that marks them as ES modules, so any Node from 18 on runs them; the tests skip where
 Node isn't installed."""
 
@@ -100,6 +100,21 @@ def test_time_is_the_packages(js):
     want = [bool(time.match(n)) for n in names]
     assert want == [True, True, True, True, True, False, False, False, False, False, True]
     assert js(f"return {json.dumps(names)}.map(ch.isTime);") == want
+
+
+def test_scatter_is_the_packages(js):
+    """isScatter, the page's one test for forward or side scatter, matches as the package's
+    SCATTER does on every instrument's names and on markers named from the same letters."""
+    from datanuggets_flow._pipeline.clustering import SCATTER
+
+    names = [n for ns in FILES.values() for n in ns]
+    names += ["SSEA4-A", "FS1-A", "FSPeak-A", "fs", "Ss_INT", "BSC-A", "CD3-FSC"]
+    want = [any(s.match(n) for s in SCATTER) for n in names]
+    assert js(f"return {json.dumps(names)}.map(ch.isScatter);") == want
+    got = js(
+        'return ["FSC-A", "SSC-B-H", "FS INT", "fs", "SSEA4-A", "FS1-A", "Time"].map(ch.isScatter);'
+    )
+    assert got == [True, True, True, True, False, False, False]
 
 
 def test_default_channels_are_the_packages(js):

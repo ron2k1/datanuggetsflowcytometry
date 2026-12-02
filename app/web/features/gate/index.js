@@ -1,8 +1,8 @@
-// Gating: the "Find populations" form under an FCS upload (slot 'upload.fcs') and the gate's
-// full figure tab.
+// Gating: the "Find populations" form under an FCS upload (slot 'upload.fcs') and on a dataset's
+// tab (slot 'dataset.gate'), and the gate's full figure tab.
 import { el, docHead, seg } from '../../shared/dom.js';
 import { svg } from '../../shared/icons.js';
-import { fmtInt, plural } from '../../shared/format.js';
+import { fmtBytes, fmtInt, plural } from '../../shared/format.js';
 import { api } from '../../shared/api/index.js';
 import { DISC } from '../../shared/config.js';
 import { gateChannels } from '../../shared/channels.js';
@@ -19,14 +19,30 @@ const listOf = s => s.split(/[,\s]+/).filter(Boolean).map(Number);
 
 const perGate = () => (caps() || {}).fcs_files_per_gate || Infinity;
 
-// A new form ticks this file and, when it came in one batch with others, the batch's files among
-// fcs (its dataset's), up to the workspace's files-per-gate cap.
-function gateForm(u, fcs) {
+// A new form with the settings' defaults, ticking the uploads ids.
+function gateForm(ids) {
   const d = (S.config && S.config.defaults && S.config.defaults.gate) || {};
-  const mine = new Set(fcs.map(x => x.id));
-  const batch = S.lastBatch.includes(u.id) ? [u.id, ...S.lastBatch.filter(id => id !== u.id && mine.has(id))].slice(0, perGate()) : [u.id];
-  return { uploads: new Set(batch), fsc: d.fsc || null, ssc: d.ssc || null, disc: d.disc || 'reference',
+  return { uploads: new Set(ids), fsc: d.fsc || null, ssc: d.ssc || null, disc: d.disc || 'reference',
     t11: (d.t11 || []).join(', '), t21: (d.t21 || []).join(', '), t12: d.t12, t22: d.t22, n_row: d.n_row, n_col: d.n_col };
+}
+// An upload's form ticks the file and, when it came in one batch with others, the batch's files
+// among fcs (its dataset's), up to the workspace's files-per-gate cap.
+function uploadTicks(u, fcs) {
+  const mine = new Set(fcs.map(x => x.id));
+  return S.lastBatch.includes(u.id) ? [u.id, ...S.lastBatch.filter(id => id !== u.id && mine.has(id))].slice(0, perGate()) : [u.id];
+}
+// A dataset's form ticks each of its files the first time it lists it, while the cap leaves room:
+// every file up to the cap when the tab opens, then each file that joins the dataset. f.seen
+// holds the files it has listed, so a file unticked by hand stays unticked.
+function datasetForm(d, st) {
+  const f = st.form || (st.form = { ...gateForm([]), seen: new Set() });
+  let on = d.files.filter(x => f.uploads.has(x.id)).length;
+  for (const x of d.files) {
+    if (f.seen.has(x.id)) continue;
+    f.seen.add(x.id);
+    if (on < perGate() && !f.uploads.has(x.id)) { f.uploads.add(x.id); on += 1; }
+  }
+  return f;
 }
 
 const SEVERAL = 'In the file picker, hold Ctrl (⌘ on a Mac) or Shift to choose several files at once.';
@@ -42,26 +58,35 @@ function syncBox() {
 // The files to gate: every FCS upload of the opened file's dataset (fcs, the files with colour
 // channels key) as a check, with a note counting the files of other datasets it leaves out; the
 // count ticked; a warning while the ticked files' stains differ; and "Add FCS files", which
-// uploads more without leaving this tab and ticks those in the dataset. Dropping files on the
-// box does the same.
-function filesBox(f, fcs, key) {
+// uploads more without leaving this tab and ticks those in the dataset while the cap leaves room.
+// Dropping files on the box does the same. whole: the box on a dataset's tab, which gives each
+// file's events and size and, as the ticks change, says how many the cap leaves unticked while
+// as many are ticked as a gate takes, or how many to untick while more are.
+function filesBox(f, fcs, key, whole) {
   const picked = () => fcs.filter(x => f.uploads.has(x.id));
   const count = el('span', { class: 'muted' }), max = perGate();
-  const stains = el('div', { class: 'note warn' });
+  const stains = el('div', { class: 'note warn' }), capped = el('div', { class: 'note' });
   const setCount = () => {
-    const on = picked(), differ = stainDiffs(on);
-    count.textContent = `${on.length} of ${fcs.length} selected${max < Infinity ? `, up to ${max} per gate` : ''}`;
+    const on = picked(), differ = stainDiffs(on), n = on.length, left = fcs.length - n;
+    count.textContent = `${n} of ${fcs.length} selected${max < Infinity ? `, up to ${max} per gate` : ''}`;
+    capped.textContent = !whole ? '' : n > max ? `A gate takes up to ${max} files, so untick ${fmtInt(n - max)} of the ${fmtInt(n)} ticked.`
+      : n === max && left ? `A gate takes up to ${max} files, so ${fmtInt(left)} of these ${fmtInt(fcs.length)} ${left === 1 ? 'is' : 'are'} left unticked.` : '';
+    capped.hidden = !capped.textContent;
     stains.textContent = differ.length ? `Stains differ between the ticked files: ${stainText(differ)}. One stain can be spelled two ways; check these name the same markers.` : '';
     stains.hidden = !differ.length;
   };
   const boxes = fcs.map(x => el('input', { type: 'checkbox', checked: f.uploads.has(x.id),
     onchange: e => { e.target.checked ? f.uploads.add(x.id) : f.uploads.delete(x.id); setCount(); } }));
   const all = on => { fcs.forEach((x, i) => { boxes[i].checked = on; on ? f.uploads.add(x.id) : f.uploads.delete(x.id); }); setCount(); };
-  const tick = ups => ups.filter(x => x.kind === 'fcs' && datasetKey(x) === key).forEach(x => f.uploads.add(x.id));
+  const tick = ups => {
+    let on = picked().length;
+    ups.filter(x => x.kind === 'fcs' && datasetKey(x) === key).forEach(x => { if (on < max) { f.uploads.add(x.id); on += 1; } });
+  };
   const others = fcsUploads().length - fcs.length;
   const add = el('button', { type: 'button', class: 'btn', html: svg('upload') + '<span>Add FCS files</span>', onclick: () => emit(EV.filesPick, { done: tick }) });
   const progress = el('span', { class: 'muted' });
   const one = fcs.length < 2;
+  const line = x => (whole ? [x.name, el('span', { class: 'muted', text: ` · ${fmtInt(x.rows)} events · ${fmtBytes(x.bytes)}` })] : [`${x.name} (${fmtInt(x.rows)} events)`]);
   const box = el('div', {
     class: 'gate-files', role: 'group', 'aria-label': 'Files to gate together',
     ondragover: e => { e.preventDefault(); box.classList.add('over'); },
@@ -69,8 +94,9 @@ function filesBox(f, fcs, key) {
     ondrop: e => { e.preventDefault(); box.classList.remove('over'); emit(EV.filesDrop, { files: [...(e.dataTransfer ? e.dataTransfer.files : [])], done: tick }); },
   },
     el('div', { class: 'gate-files-head' }, el('span', { text: 'Files to gate together' }), count),
-    el('div', { class: 'checks' }, ...fcs.map((x, i) => el('label', { class: 'check' }, boxes[i], `${x.name} (${fmtInt(x.rows)} events)`))),
+    el('div', { class: 'checks' + (whole ? ' gate-files-all' : '') }, ...fcs.map((x, i) => el('label', { class: 'check' }, boxes[i], ...line(x)))),
     others ? el('div', { class: 'note', text: `${plural(others, 'file')} in ${others === 1 ? 'another dataset is' : 'other datasets are'} not shown: a gate takes files from one dataset.` }) : null,
+    capped,
     stains,
     el('div', { class: 'gate-files-actions' }, add,
       one ? null : el('button', { type: 'button', class: 'linkbtn', text: 'Select all', onclick: () => all(true) }),
@@ -84,10 +110,10 @@ function filesBox(f, fcs, key) {
   return box;
 }
 
-function gateSection(u, st) {
-  // A gate takes files from one dataset (the server refuses others): the opened file's.
-  const d = datasetOf(u.id), fcs = d ? d.files : [u];
-  const f = st.form || (st.form = gateForm(u, fcs));
+// The form for fcs, the files of one dataset (a gate takes files from one; the server refuses
+// others), with f its settings and ticks. u is the file whose channels the X and Y dropdowns
+// offer; gated, the ids of the uploads whose gates it links to; whole, as filesBox takes it.
+function gateSection(u, fcs, f, gated, whole = false) {
   // Both dropdowns offer every channel. Each starts on its choice when this file has it, else on
   // the channel the package's rule takes (forward and side scatter, or marker channels in a file
   // without them), so the form sends the channel it shows.
@@ -109,11 +135,11 @@ function gateSection(u, st) {
         `gating ${ids.length} file${ids.length === 1 ? '' : 's'}`);
     } catch (e) { msg.textContent = e.param ? `${e.param}: ${e.message}` : e.message; msg.className = 'grow note err'; go.disabled = false; }
   } });
-  const done = (S.ws.gates || []).filter(g => (g.files || []).some(x => x.upload === u.id));
+  const mine = new Set(gated), done = (S.ws.gates || []).filter(g => (g.files || []).some(x => mine.has(x.upload)));
   return el('div', { class: 'section' }, el('h3', { text: 'Find populations (gate)' }),
     done.length ? el('div', { class: 'callout info', style: 'margin-bottom:10px' }, `Already gated in ${done.map(g => g.id).join(', ')}. `,
       ...done.map(g => el('button', { type: 'button', class: 'linkbtn', text: `Open gate ${g.id}`, onclick: () => openTab(`gate:${g.id}`) }))) : null,
-    filesBox(f, fcs, datasetKey(u)),
+    filesBox(f, fcs, datasetKey(u), whole),
     el('div', { class: 'form-grid', style: 'margin-top:10px' },
       selectField(f, 'fsc', 'X channel', chans, { hint: 'Forward scatter when the file has it' }),
       selectField(f, 'ssc', 'Y channel', chans, { hint: 'Side scatter when the file has it' }),
@@ -141,7 +167,11 @@ function renderFigure(body, key) {
 
 export function mount() {
   subscribe(EV.uploadsChange, syncBox);
-  registerSlot('upload.fcs', { render: gateSection });
+  registerSlot('upload.fcs', { render: (u, st) => {
+    const d = datasetOf(u.id), fcs = d ? d.files : [u];
+    return gateSection(u, fcs, st.form || (st.form = gateForm(uploadTicks(u, fcs))), [u.id]);
+  } });
+  registerSlot('dataset.gate', { render: (d, st) => gateSection(d.files[0], d.files, datasetForm(d, st), d.files.map(x => x.id), true) });
   registerView('figure', {
     title: key => ({ name: `${key.split(':')[2]}.png`, hint: key.split(':')[1], icon: 'png' }),
     crumbs: key => ['Gates', key.split(':')[1], `${key.split(':')[2]}.png`],

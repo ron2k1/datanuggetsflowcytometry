@@ -9,16 +9,15 @@ The steps live in datanuggets_flow._pipeline, a module per job: fcs reads a file
 what the steps pass along, cofactor picks the Transform stage's cofactors from a NegativeTally of
 the cells the run clusters, selection reads --pops and --groups, gating gates, clustering scales
 the channels, tallies the cells below 0 (negative_tally) and makes and clusters the nuggets,
-tables makes the tables, and stages runs each stage. This module is their public path: every
+perfile reads each file's kept cells for them, several files at once, tables makes the tables, and
+stages runs each stage. This module is their public path: every
 name it has always had is imported from here, and a stand-in for a step set on this module is the
 one the CLI calls."""
 
 # ruff: noqa: F401
 
 from datanuggets_flow._pipeline.clustering import (
-    MIN_KEPT_EVENTS,
     MIN_OCCUPIED_NUGGETS,
-    _kept_cells,
     cluster_nuggets,
     default_channels,
     make_nuggets,
@@ -37,6 +36,7 @@ from datanuggets_flow._pipeline.gating import (
     population_stats,
     population_table,
 )
+from datanuggets_flow._pipeline.perfile import MIN_KEPT_EVENTS, _kept_cells
 from datanuggets_flow._pipeline.records import (
     Cofactor,
     Kept,

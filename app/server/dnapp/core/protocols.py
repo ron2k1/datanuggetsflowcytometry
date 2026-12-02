@@ -207,3 +207,15 @@ class RunStore(Protocol):
         """The run's line in GET /runs and the workspace body."""
 
     def listing(self, ws: Workspace) -> list[dict]: ...
+
+
+class RunUser(Protocol):
+    """A feature that keeps what it made from a run (a report) and holds the run while its job
+    reads it: it can refuse the run's delete, and is told when the run goes."""
+
+    def run_in_use(self, ws: Workspace, rid: str) -> str | None:
+        """Why rid cannot be deleted now (the 409 message), or None."""
+
+    def run_deleted(self, ws: Workspace, rid: str) -> None:
+        """Drops what the feature keeps for rid. The run's delete calls it under ws.lock, once
+        every user has let the run go and before the run's folder is removed."""

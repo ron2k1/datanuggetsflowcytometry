@@ -151,3 +151,5 @@ export async function fileUrl(rid, name) {
   return (idx.files[rid] || []).includes(name) ? `${FIXTURE_DIR}/files/${rid}/${name}` : null;
 }
 export const zipUrl = () => null;
+export const reportUrl = () => null;
+export const cellRowsCsvUrl = () => null;

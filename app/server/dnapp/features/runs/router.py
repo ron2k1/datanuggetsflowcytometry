@@ -50,10 +50,17 @@ def get_run(rid: str, request: Request, ws: WS):
 
 @router.delete("/runs/{rid}", status_code=204)
 def delete_run(rid: str, request: Request, ws: WS):
-    runs = st(request).runs
+    s = st(request)
+    runs = s.runs
     with ws.lock:
         rec = runs.record(ws, rid)
         if runs.status(ws, rec) in ACTIVE:
             raise ApiError("wrong_state", "The run is still running; cancel it first.")
+        for user in s.run_users:  # a report being made from the run holds it
+            why = user.run_in_use(ws, rid)
+            if why:
+                raise ApiError("wrong_state", why)
+        for user in s.run_users:
+            user.run_deleted(ws, rid)
         remove(ws, rid)
     return Response(status_code=204)

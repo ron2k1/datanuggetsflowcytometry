@@ -7,6 +7,13 @@ import { registerView } from '../../shared/views.js';
 import { api, FIXTURES } from '../../shared/api/index.js';
 
 const ICONS = { csv: 'csv', png: 'png', json: 'json', txt: 'log', log: 'log' };
+// The tables that number rows from 0, as their columns say (docs/cli.md, Output files).
+const FROM0 = [
+  [/^nuggets_\d+\.csv$/, 'nugget0 counts from 0: the app’s Nugget 1 is nugget0 0. cluster counts from 1.'],
+  [/^events_\d+\.csv$/, 'event0 and nugget0 count from 0: event0 0 is the file’s first event (FCS event 1). cluster counts from 1.'],
+  [/^cells\.csv$/, 'event0 and nugget0 count from 0; file_number and cluster count from 1.'],
+];
+const from0 = name => (FROM0.find(([re]) => re.test(name)) || [null, null])[1];
 
 function renderFiles(body, key) {
   const rid = idOf(key);
@@ -24,7 +31,9 @@ function renderFiles(body, key) {
         rows))));
     m.files.forEach(f => {
       const cell = el('td');
-      rows.append(el('tr', {}, el('td', {}, el('span', { class: 'k-' + (ICONS[f.kind] || 'files'), html: svg(ICONS[f.kind] || 'files') }), ' ', f.name),
+      const counts = from0(f.name);
+      rows.append(el('tr', {}, el('td', {}, el('span', { class: 'k-' + (ICONS[f.kind] || 'files'), html: svg(ICONS[f.kind] || 'files') }), ' ', f.name,
+        counts ? el('div', { class: 'note fl-from0', style: 'white-space:normal;margin-top:2px;max-width:560px', text: counts }) : null),
         el('td', { text: f.kind }), el('td', { class: 'num', text: fmtBytes(f.bytes) }), cell));
       api.fileUrl(rid, f.name).then(u => {
         if (isDead()) return;

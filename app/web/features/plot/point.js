@@ -1,7 +1,7 @@
 // The point card's numbers (docs/app/cluster-panel.md "A point's numbers"): one nugget or sampled
 // cell of the plot model, with each marker's value as plotted, in the run's Transform stage units,
 // and back in the file's units. The run clusters arcsinh(x / c) of the values flowio reads from
-// the .fcs file (uncompensated), c per channel or one number, so x = c sinh(v): for a cell that is
+// the .fcs file (as stored: the app applies no compensation), c per channel or one number, so x = c sinh(v): for a cell that is
 // the value the run read; for a nugget, its center on the file's scale. No DOM here, so app/tests
 // runs it in Node.
 import { plotTransform, perChannel, cofactorFor } from '../../shared/cofactor.js';

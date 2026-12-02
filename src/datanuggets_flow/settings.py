@@ -227,7 +227,10 @@ class ClusterSettings(_Settings):
     clusters when the stage runs, and is kept as asked; the steps after it take those as a tuple),
     the Scale stage (standardize: each channel centred and scaled to SD 1 by the mean and SD
     pooled over every clustered file's kept cells), create_dn's dn_num1, dn_num2
-    per file, center_method, seed and n_jobs, draws (create_dn's draws from seed: "r", the
+    per file, center_method and seed, n_jobs (the cores the run uses, -1 for every one: the
+    passes over the files work on up to n_jobs files at once, fewer when free memory can't hold
+    them, sharing the cores with each file's create_dn, and weighted k-means takes them all; the
+    results are the same for any n_jobs), draws (create_dn's draws from seed: "r", the
     default, R's set.seed(seed) draws, so each file's nuggets are create.DN's; "numpy", the int
     seed's own, which every run made before draws existed used), the clustering of the pooled
     nuggets into k clusters (method: "wkmeans", weighted k-means with num_init starts of up to

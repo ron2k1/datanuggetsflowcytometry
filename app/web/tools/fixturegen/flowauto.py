@@ -19,10 +19,10 @@ from pathlib import Path
 
 from dnapp.core.config import GATE_FIGURES, TRIAL_CAPS
 from dnapp.core.package import flow
+from dnapp.core.run_cells import cells
 from dnapp.core.run_outputs import clusters, file_entries
 from dnapp.features.compare.service import compare
 from dnapp.features.flow.worker import flow_work
-from dnapp.features.plot.cells import cells
 from dnapp.features.plot.service import flow_plot
 
 from .common import scrub, scrub_obj, short

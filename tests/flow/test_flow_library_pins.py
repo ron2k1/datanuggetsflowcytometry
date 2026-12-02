@@ -1,7 +1,7 @@
 """Pins of what the flow copies from the library instead of importing it, each checked against the
 library's public behaviour, so a library release that moves one fails here:
 
-- SEED and DN_NUM1 against create_dn's defaults, TSNE_PERPLEXITY and TSNE_SEED against tsne_2d's;
+- SEED, DN_NUM1 and DN_CHUNK against create_dn's defaults, TSNE_PERPLEXITY and TSNE_SEED against tsne_2d's;
 - CENTER_METHODS against the center methods create_dn takes and the ones it refuses;
 - SEED_MAX against the largest seed RDraws takes;
 - figures.py's _palette and _label_colors against the colours plot.clusters draws.
@@ -37,6 +37,12 @@ def test_seed_and_dn_num1_are_create_dns_defaults():
     params = inspect.signature(create_dn).parameters
     assert params["seed"].default == _defaults.SEED
     assert params["dn_num1"].default == _defaults.DN_NUM1
+
+
+def test_dn_chunk_is_create_dns_default_chunk():
+    """The rows in each chunk create_dn reduces on a thread of its own, which the clustering's
+    memory estimate takes its distance matrices from."""
+    assert inspect.signature(create_dn).parameters["r"].default == _defaults.DN_CHUNK
 
 
 def test_tsne_perplexity_and_seed_are_tsne_2ds_defaults():

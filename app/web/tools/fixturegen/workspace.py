@@ -1,5 +1,5 @@
 """GET /workspace (trial and local): everything the other parts wrote, with its expiry times. No
-dataset has a given name, so datasets is []."""
+dataset has a given name, so datasets is [], and no run has a report yet, so reports is []."""
 
 from __future__ import annotations
 
@@ -26,6 +26,7 @@ def write_workspace(
         "runs": summaries,
         "jobs": jobs,
         "datasets": [],
+        "reports": [],
     }
     write_json(
         out / "GET__workspace.json",

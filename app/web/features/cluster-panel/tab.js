@@ -6,7 +6,7 @@ import { el, docHead } from '../../shared/dom.js';
 import { plotUnits } from '../../shared/cofactor.js';
 import { EV } from '../../shared/events.js';
 import { S, emit, subscribe, idOf, activity, getPlot, getCells, getManifest } from '../../shared/store.js';
-import { registerView } from '../../shared/views.js';
+import { registerView, slotParts } from '../../shared/views.js';
 import { renderPanel } from './panel.js';
 
 const keyOf = rid => `cluster:${rid}`;
@@ -54,6 +54,10 @@ function render(body, key) {
       units: plotUnits(P, P.columns.map((_, j) => j)),
       tools: [el('div', { class: 'cp-tools' }, pick, show)],
     }) || null;
+    // Every part of slot 'cluster.more' in one host, in the order the features mount (the
+    // report's last); after renderPanel, which replaces the page's children.
+    const parts = slotParts('cluster.more').map(part => part.render({ rid, cluster: st.cluster }));
+    if (parts.length) page.append(el('div', { class: 'cp-slot' }, ...parts));
     if (focusPick) pick.focus({ preventScroll: true });
   }
 

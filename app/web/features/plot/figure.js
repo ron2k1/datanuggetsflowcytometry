@@ -7,7 +7,8 @@
 // legend is HTML, not Plotly's.
 // Axis, grid and font colours follow the theme (shared/plot-base.js).
 import { DIM, DEFAULT_CAMERA } from '../../shared/config.js';
-import { fmtNum, fmtInt, hexA } from '../../shared/format.js';
+import { fmtNum, fmtInt, hexA, plural } from '../../shared/format.js';
+import { shownText, NBSP } from '../../shared/cells.js';
 import { plotTheme, baseLayout, fileColor, PLOT_FONT } from '../../shared/plot-base.js';
 import { copy } from './history.js';
 import { markerSizes } from './sizes.js';
@@ -41,6 +42,14 @@ export function keptOf(st) {
   if (st.hover != null) keep.add(st.hover);
   return keep.size ? keep : null;
 }
+// The clusters drawn, ascending: not hidden and, with others hidden, kept. The legend's summary
+// draws by the same rule.
+export function drawnOf(M, st) {
+  const keep = keptOf(st);
+  return [...M.colors.keys()].sort((a, b) => a - b).filter(c => !st.hidden.has(c) && (!keep || keep.has(c)));
+}
+// The header's count: the cells of the clusters drawn, as the legend's summary says them, then K.
+export const countText = (M, st, k) => `${shownText(M.cellTotals, drawnOf(M, st), M.counts, M.src)} · k${NBSP}=${NBSP}${k}`;
 export function classify(M, st) {
   const focus = focusOf(st), keep = keptOf(st);
   const out = { on: [], dim: [] };
@@ -67,7 +76,7 @@ function hoverText(M, st, keys, cols, i, fileOf) {
   const what = M.src === 'cells' ? `Event ${fmtInt(M.index[i] + 1)}` : `Nugget ${fmtInt(M.index[i] + 1)}`;
   const name = M.file ? fileOf.get(M.file[i]) : null;
   const f = M.file ? ` · F${M.file[i]}${name ? ' ' + esc(name) : ''}` : '';
-  const w = M.weight ? ` · weight ${fmtNum(M.weight[i])}` : '';
+  const w = M.weight ? ` · ${plural(M.weight[i], 'cell')}` : '';
   // v3 review (2nd) F1: numbers are formatted here, four significant digits, not by d3-format.
   return `<b>Cluster ${M.cluster[i]}</b>${f}<br>${what}${w}` + keys.map((k, a) => `<br>${M.label(k, st.units, true)}: ${fmtNum(cols[a][i])}`).join('');
 }

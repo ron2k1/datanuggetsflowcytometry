@@ -20,6 +20,7 @@ NODE = shutil.which("node")
 MODULES = (
     "shared/config.js",
     "shared/format.js",
+    "shared/cells.js",
     "shared/cofactor.js",
     "features/plot/model.js",
     "features/plot/point.js",

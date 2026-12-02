@@ -228,6 +228,7 @@ def test_stage_events_name_the_transform_and_the_scale(scaled_run):
         ("scale", 1),
         ("scale", 2),
         ("scale", None),
+        ("nuggets", None),
         ("nuggets", 1),
         ("nuggets", 2),
         ("cluster", None),

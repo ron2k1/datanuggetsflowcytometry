@@ -1,4 +1,5 @@
-"""The demo datasets this server ships: DN_DEMO_DIR/manifest.json and the files it names."""
+"""The demo datasets this server offers: DN_DEMO_DIR/manifest.json and the files it names. With
+no manifest there are none, as in the Docker image."""
 
 from __future__ import annotations
 

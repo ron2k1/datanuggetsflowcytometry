@@ -2,7 +2,7 @@
 
 What the explorer deletes, and what the server refuses. Both deletes use routes the server
 already had, `DELETE /uploads/{uid}` and `DELETE /flow/gates/{gid}` (contract sections 3.3 and
-3.4); the server is unchanged.
+3.4). A run's reports are deleted from its Reports tab (see Reports below).
 
 ## In the explorer
 
@@ -26,8 +26,9 @@ any redraw of the explorer. Once the server has deleted the item:
 
 - the item leaves the explorer and the workspace the page holds (a gate leaves the store's gate
   cache too, which would still answer for it);
-- its tabs close: a file's tab, or a gate's tab and its figures' tabs. When the active tab is one
-  of them, the next tab left takes over, or else the one before it, as closing it yourself does;
+- its tabs close: a file's tab, and its dataset's tab when it was the dataset's last file, or a
+  gate's tab and its figures' tabs. When the active tab is one of them, the next tab left takes
+  over, or else the one before it, as closing it yourself does;
 - a toast and a line in the Activity log say what was deleted;
 - a workspace reload, or a gate's own answer, that was on its way when the delete landed leaves
   the item out, since the server may have made it before the delete.
@@ -48,7 +49,19 @@ was to be deleted.
   loading.
 
 A run is made from its gate's files, and once it is done it keeps its own outputs. Deleting the
-gate and then its files leaves the run's plot, Compare, box plots, files and record as they were.
+gate and then its files leaves the run's plot, Compare, box plots, files, record and reports as
+they were. Its cells tables read the uploaded files again, so once the files are deleted they
+refuse, naming the file ([cell-rows.md](cell-rows.md)).
+
+## Reports
+
+A run's reports ([report.md](report.md)) are deleted from their rows in the run's Reports tab,
+through the same dialog with the focus on Cancel: `DELETE /runs/{rid}/reports/{pid}` (contract
+section 3.8) removes the record and its PDF. While a report is queued or being made its Delete is
+off, and the server refuses it (409 `wrong_state`, "Report p1 is still being made; cancel job j7
+first."), so cancel it first. A run's delete takes its reports with it and is refused while one
+of them is being made. A gate's delete leaves the reports of its runs as they are; a report asked
+for after it names the gate as deleted on its cover.
 
 ## Fixture mode
 

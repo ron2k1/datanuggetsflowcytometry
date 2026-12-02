@@ -40,7 +40,7 @@ def config(request: Request):
             # how the cluster default's cofactor "auto" picks each channel's from the run's cells
             "cofactor_auto": flow.cofactor_rule(),
         },
-        "limits": {"k_max": caps.k_max},
+        "limits": {"k_max": caps.k_max, "report_comparisons_max": caps.report_comparisons_max},
         **docker_commands(package_version, s.settings.docker_command),
         "storage_note": s.settings.storage_note,
     }

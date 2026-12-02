@@ -5,7 +5,7 @@ import { el, fill, logLines } from '../../shared/dom.js';
 import { svg } from '../../shared/icons.js';
 import { fmtDate, fmtDuration } from '../../shared/format.js';
 import { EV } from '../../shared/events.js';
-import { emit, subscribe, idOf, jobById, isGateJob, runById, getGate } from '../../shared/store.js';
+import { emit, subscribe, idOf, jobById, isGateJob, runById, getGate, reportOfJob } from '../../shared/store.js';
 import { registerView } from '../../shared/views.js';
 import { cancelJob, ensurePolling } from './poll.js';
 import { gateResults, runResults } from './results.js';
@@ -15,7 +15,8 @@ const ACTIVE = new Set(['queued', 'running']);
 const pct = p => Math.round(Math.max(0, Math.min(1, p || 0)) * 100);
 const span = (a, b) => (a && b ? Date.parse(b) - Date.parse(a) : null);
 
-const subject = j => (isGateJob(j) ? `Gate ${j.gate_id}` : j.run_id ? `Run ${j.run_id}` : `Job ${j.id}`);
+const subject = j => (isGateJob(j) ? `Gate ${j.gate_id}` : j.run_id ? `Run ${j.run_id}`
+  : reportOfJob(j.id) ? `Report ${reportOfJob(j.id).id} of run ${reportOfJob(j.id).run_id}` : `Job ${j.id}`);
 function statusLine(j) {
   const took = fmtDuration(span(j.started, j.finished));
   if (j.status === 'queued') return 'Waiting for a free worker. Closing this tab does not stop it.';
@@ -27,7 +28,8 @@ function statusLine(j) {
 function nextStep(j) {
   if (j.status !== 'done') return null;
   const [text, icon, label, key] = isGateJob(j) ? ['Pick the populations to keep, then cluster them.', 'picker', 'Pick populations', `gate:${j.gate_id}`]
-    : j.run_id ? ['Explore the clusters in the plot.', 'plot', 'Open the plot', `plot:${j.run_id}`] : [];
+    : j.run_id ? ['Explore the clusters in the plot.', 'plot', 'Open the plot', `plot:${j.run_id}`]
+    : reportOfJob(j.id) ? ['Download the PDF from the run\'s reports.', 'report', 'Open the reports', `report:${reportOfJob(j.id).run_id}`] : [];
   return text ? el('div', { class: 'callout job-next' }, el('span', {}, el('b', { text: 'Next: ' }), text),
     el('button', { type: 'button', class: 'btn primary', html: svg(icon) + `<span>${label}</span>`, onclick: () => openTab(key) })) : null;
 }

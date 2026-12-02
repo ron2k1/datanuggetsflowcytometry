@@ -55,7 +55,7 @@ DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8000
 LOCAL_WORKERS_MAX = 2  # local: min(2, cpu count)
 TRIAL_WORKERS = 1
-TRIAL_JOBS = 1  # create_dn n_jobs / --jobs in trial
+TRIAL_JOBS = 1  # ClusterSettings.n_jobs / --jobs in trial: one file at a time, create_dn on 1 core
 LOCAL_JOBS = -1
 # the published image, and the repository whose v<version> tag each image is built from. "Run it
 # locally" names the running build's version in both commands, so either one starts this app
@@ -127,9 +127,69 @@ LIVECELLS_REQUEST = "request.json"
 LIVECELLS_VALUES = "values.npz"
 LIVECELLS_HISTOGRAMS = "histograms.json"
 
+# a report's folder, <workspace>/reports/<pid> (features/report, docs/app/report.md), and the files
+# its job writes there: the PDF (written as .part, then moved into place) and every number and
+# string the PDF draws, so the numbers drawn are the numbers tested
+REPORTS_DIR = "reports"
+REPORT_PDF = "report.pdf"
+REPORT_NUMBERS = "report.json"
+REPORT_PART = ".part"
+REPORT_TITLE_MAX = 120  # characters, after strip; the web's shared/config.js has the same
+# a report's page: A4's width and US Letter's height (595.28 x 792 pt), so it prints at 100% on
+# both papers; vector only. Lengths in inches, font sizes in points.
+REPORT_PAGE_IN = (210 / 25.4, 11.0)
+REPORT_MARGIN_IN = 0.6
+REPORT_MARKERS_PER_PAGE = 36  # rows of the markers chart on one page; more go on "continued"
+# a heading (with its caption and header row) moves to the next page unless this many of its
+# rows fit under it, and a section of at most REPORT_KEEP_WHOLE rows moves whole rather than split
+REPORT_KEEP_ROWS = 3
+REPORT_KEEP_WHOLE = 6
+# a table wider than the page counts its lines this many times over where a number in a row
+# wraps, so its names break instead unless that leaves it over a quarter taller (pdf.py's _fit)
+REPORT_NUMBER_WRAP = 1.25
+REPORT_FONT = "DejaVu Sans"  # ships with matplotlib's wheel, so the slim image needs no fonts
+REPORT_MONO = "DejaVu Sans Mono"
+REPORT_FOOTER_TITLE_MAX = 48  # the title in the footer is cut here; the cover has it whole
+REPORT_FILL_ALPHA = 0.32  # side A's boxes and bars, as the box plots tab fills a cluster's box
+REPORT_EDGE_LUMINANCE = 0.45  # side A's edge is its colour darkened to at most this luminance
+# the light theme's plot inks (web shared/styles/tokens.css), so the PDF reads like the tab
+REPORT_INK = {"fg": "#1d2129", "fg2": "#4a5060", "fg3": "#6b7280", "line": "#c7cad3",
+              "grid": "#e2e4ea"}  # fmt: skip
+# a report job's bar: reading the run ends at read, the comparisons' numbers at compare, laying
+# out every page (before any is drawn) at layout, the pages at draw, and the PDF is moved into
+# place at write
+REPORT_STEPS = {"read": 0.08, "compare": 0.25, "layout": 0.45, "draw": 0.95, "write": 0.98}
+# a box is drawn from at least this many sampled cells (web shared/config.js BOX_MIN_CELLS)
+BOX_MIN_CELLS = 5
+# a marker or file name in a chart's labels is cut to this many characters (the box plots tab's
+# NAME_CHARS); the tables give it whole
+REPORT_NAME_CHARS = 40
+# the words for a run's Cluster stage, as the web's shared/config.js FLOW_METHODS, CENTER_METHODS
+# and FLOW_LEGACY give them (the record view's rows; app/tests pins both to the package's)
+METHOD_WORDS = (("wkmeans", "Weighted k-means"), ("tree", "Hierarchical tree"))
+CENTER_WORDS = (("original", "Original points"), ("mean", "Means"))
+FLOW_LEGACY = {"method": "tree", "center_method": "mean"}
+
 KB = 1_000
 MB = 1_000_000
 GB = 1_000_000_000
+
+# a cells table (features/cellrows, docs/app/cell-rows.md): the run's record of the FCS files it
+# read, written by the flow worker (core/run_sources.py); the rows a page holds; the values the
+# server keeps filled (a table's cap is lowered until one table fits in them); the FCS reads for
+# tables at once, server-wide (each admitted within the package's FLOW_MEMORY_SHARE over the
+# workers plus these reads, flow.read_memory), and how long a fill waits for one before a 503;
+# how close a member must be to its nugget's center, relative to the center's length, to sit at
+# it; and the rows a CSV chunk formats at once
+SOURCES_FILE = "sources.json"
+SOURCES_SCHEMA = "dnapp-run-sources/1"
+CELLROWS_PAGE = 500
+CELLROWS_PAGE_MAX = 1_000
+CELLROWS_CACHE_BYTES = 256 * MB
+CELLROWS_READS_AT_ONCE = 1
+CELLROWS_WAIT_S = 60
+CELLROWS_CENTER_TOL = 1e-9
+CELLROWS_CSV_ROWS = 20_000
 
 
 @dataclass(frozen=True)
@@ -169,6 +229,18 @@ class Caps:
     livecells_filters_max: int | None = 16  # per counts request: two per channel at the trial cap
     livecells_counts_per_ip_minute: int | None = 120
     livecells_memory_sets: int = 2  # loaded sets the server keeps for counts
+    # reports (features/report): comparisons in one report (a plain int, so the local value is
+    # set below rather than switched off; it is the k cap there, so "each cluster vs the rest"
+    # always fits), and the reports one run holds, never evicted silently
+    report_comparisons_max: int = 24
+    reports_per_run: int | None = 20
+    # cells tables (features/cellrows): the cells one table holds, sorted and paged in memory (a
+    # plain int, so local sets its own below rather than switching it off), the cells one CSV
+    # export streams, and the table fills (FCS reads) and exports one address may start a minute
+    cellrows_table_max: int = 200_000
+    cellrows_export_max: int | None = 500_000
+    cellrows_fills_per_ip_minute: int | None = 30
+    cellrows_exports_per_ip_minute: int | None = 6
 
     def public(self) -> dict[str, int | None]:
         """The caps as /config sends them, by their lower-case names."""
@@ -181,6 +253,8 @@ LOCAL_CAPS = Caps(
     **{f.name: None for f in fields(Caps) if f.default is not None and f.type == "int | None"},
     cells_per_file_max=5_000,
     cells_max_total=200_000,
+    report_comparisons_max=TRIAL_CAPS.k_max,  # "each cluster vs the rest" fits any run
+    cellrows_table_max=1_000_000,
 )
 
 

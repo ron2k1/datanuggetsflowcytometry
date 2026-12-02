@@ -7,16 +7,20 @@ from __future__ import annotations
 
 import re
 import warnings
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import closing
 from dataclasses import replace
-from typing import TYPE_CHECKING
+from functools import partial
+from typing import TYPE_CHECKING, NamedTuple
 
+import datanuggets
 import numpy as np
 from datanuggets import DataNuggetWarning, RDraws, create_dn, cut_tree, whclust, wkmeans, wwcss
 
 from datanuggets_flow._defaults import (
     FLOW_CHANNEL_SUFFIX,
     FLOW_MAX_ITER,
+    FLOW_MEMORY_SHARE,
     FLOW_METHOD,
     FLOW_NUM_INIT,
     FLOW_SCATTER_PATTERNS,
@@ -25,6 +29,7 @@ from datanuggets_flow._defaults import (
 )
 from datanuggets_flow._pipeline.cofactor import NegativeTally
 from datanuggets_flow._pipeline.fcs import read_fcs
+from datanuggets_flow._pipeline.perfile import MIN_KEPT_EVENTS, _each_file
 from datanuggets_flow._pipeline.records import (
     Kept,
     OnEvent,
@@ -33,18 +38,20 @@ from datanuggets_flow._pipeline.records import (
     Scaling,
     StageEvent,
 )
-from datanuggets_flow._pipeline.selection import pick_events
 from datanuggets_flow.exceptions import FlowError
 from datanuggets_flow.settings import check_channels
 
 if TYPE_CHECKING:
-    from datanuggets.filters import RowFilter
+    from datanuggets import DataNuggets
 
     from datanuggets_flow.outputs import CellSample
     from datanuggets_flow.settings import ClusterSettings
 
-MIN_KEPT_EVENTS = 2  # create_dn needs two rows; a file keeping fewer is left out
+Check = Callable[[], None]  # a backend's cancel check, which raises to stop the run
 MIN_OCCUPIED_NUGGETS = 3  # the fewest nuggets in use that the clustering is run on
+# _compile_kernels' cells: a 4 x 4 x 4 grid, 64 cells that create_dn thins to 32 centers, then 8,
+# so every kernel a file's call runs is called, and it returns no cells as they are (no warning)
+WARM_GRID, WARM_DN_NUM1, WARM_DN_NUM2 = (4, 4, 4), 32, 8
 # forward and side scatter's names, matched as the app's page matches them
 SCATTER = tuple(re.compile(p, re.IGNORECASE | re.ASCII) for p in FLOW_SCATTER_PATTERNS)
 
@@ -128,64 +135,6 @@ def _warn_constant(channels: Sequence[str], constant: np.ndarray) -> None:
         )
 
 
-def _each_file(
-    samples: Sequence[Mapping],
-    chosen: Sequence[Sequence[int]],
-    channels: Sequence[str],
-    settings: ClusterSettings,
-    read: Reader,
-    *,
-    refuse: bool = True,
-) -> Iterator[tuple[int, Mapping, np.ndarray | None, np.ndarray]]:
-    """Each file's kept cells after the Transform stage, one file read at a time: its index, its
-    sample, the cells' channels as arcsinh(x / cofactor) (as stored with cofactor 0), and their
-    rows. settings.row_filters, on the raw events, AND with the populations chosen. A file whose
-    populations alone keep too few cells isn't read, and comes with None for its cells; a file
-    keeping fewer than MIN_KEPT_EVENTS once filtered is for the caller to leave out. The cofactor
-    must be a number, or a tuple of one per channel: "auto" is refused, as cluster_stage resolves
-    it before this runs. A channel holding NaN or an infinite value is refused unless refuse is
-    off, for finite_channels to find."""
-    filters = settings.filters()
-    keeps = [pick_events(s["masks"], pops) for s, pops in zip(samples, chosen)]
-    if not any(keep.sum() >= MIN_KEPT_EVENTS for keep in keeps):
-        raise FlowError("no file has cells kept, so there is nothing to cluster")
-    for s, keep in zip(samples, keeps):
-        missing = [f.column for f in filters if f.column not in s["pnn"]]
-        if keep.any() and missing:
-            raise FlowError(
-                f"{{param}} names {missing[0]}, which {s['path'].name} doesn't have; its "
-                f"channels: {', '.join(s['pnn'])}",
-                "row_filters",
-            )
-    if isinstance(settings.cofactor, str):
-        raise FlowError(
-            "{param} is auto, which cluster_stage resolves from the cells it clusters; give this "
-            "step the cofactors resolve_cofactor picks",
-            "cofactor",
-        )
-    least = 1 if filters else MIN_KEPT_EVENTS  # filters can only take cells away
-    for i, (s, keep) in enumerate(zip(samples, keeps)):
-        rows, x = np.flatnonzero(keep), None
-        if len(rows) >= least:
-            x, rows = _kept_cells(s, rows, channels, settings.cofactor, read, filters)
-            if refuse:
-                _refuse_non_finite(s["path"].name, channels, x)
-        yield i, s, x, rows
-
-
-def _refuse_non_finite(name: str, channels: Sequence[str], x: np.ndarray) -> None:
-    """A channel holding NaN or an infinite value among the cells to cluster, as a processed
-    file's label column can, refused by name, so every clustering pass stops the same way. Live
-    cells reads the same cells and counts NaN instead."""
-    bad = [c for c, ok in zip(channels, np.isfinite(x).all(axis=0)) if not ok]
-    if bad:
-        raise FlowError(
-            f"{name} holds values that aren't numbers (NaN or infinite) in {', '.join(bad)} among "
-            f"the cells kept; leave {'it' if len(bad) == 1 else 'them'} out of the channels to "
-            "cluster"
-        )
-
-
 def finite_channels(
     samples: Sequence[Mapping],
     chosen: Sequence[Sequence[int]],
@@ -195,6 +144,8 @@ def finite_channels(
     *,
     read: Reader = read_fcs,
     on_event: OnEvent | None = None,
+    check: Check | None = None,
+    memory_share: float = FLOW_MEMORY_SHARE,
 ) -> tuple[list[str], list[str]]:
     """The default channels and their labels less those holding NaN or an infinite value among
     the cells kept in any file, as a processed file's label column can, with a DataNuggetWarning
@@ -203,12 +154,28 @@ def finite_channels(
     negative_tally's "cofactor" ones. Refused when fewer than two are left."""
     raw = replace(settings, cofactor=0.0)  # NaN and infinity are so before any arcsinh
     bad = np.zeros(len(channels), dtype=bool)
-    for i, _, x, rows in _each_file(samples, chosen, channels, raw, read, refuse=False):
-        if x is not None:
-            bad |= ~np.isfinite(x).all(axis=0)
-        if on_event:
-            nb = len(rows) if len(rows) >= MIN_KEPT_EVENTS else 0
-            on_event(StageEvent("channels", i + 1, len(samples), "", {"cells": nb}))
+
+    def unit(i, x, rows, n_jobs):
+        return ~np.isfinite(x).all(axis=0)
+
+    files = _each_file(
+        samples,
+        chosen,
+        channels,
+        raw,
+        read,
+        unit,
+        refuse=False,
+        check=check,
+        memory_share=memory_share,
+    )
+    with closing(files):
+        for i, _, rows, part in files:
+            if part is not None:
+                bad |= part
+            if on_event:
+                nb = len(rows) if len(rows) >= MIN_KEPT_EVENTS else 0
+                on_event(StageEvent("channels", i + 1, len(samples), "", {"cells": nb}))
     if not bad.any():
         return list(channels), list(labels)
     names = [c for c, b in zip(channels, bad) if b]
@@ -248,21 +215,38 @@ def negative_tally(
     *,
     read: Reader = read_fcs,
     on_event: OnEvent | None = None,
+    check: Check | None = None,
+    memory_share: float = FLOW_MEMORY_SHARE,
 ) -> NegativeTally:
     """The auto cofactor's NegativeTally: each channel's raw values, before any arcsinh, over the
     cells make_nuggets clusters, every clustered file's kept cells after the populations and the
-    row filters, pooled. A file make_nuggets leaves out counts for nothing. Files are read one at
-    a time, the same pass pooled_scaling makes, and settings.cofactor isn't used, so "auto" is
-    taken here. A "cofactor" event per file, its message empty and its data the cells it counted,
-    lets a backend move its bar and stop the run between files."""
-    tally = NegativeTally(len(channels))
+    row filters, pooled. A file make_nuggets leaves out counts for nothing. Files are read as
+    pooled_scaling reads them, several at once, each tallied on its own and the tallies merged
+    in file order, and settings.cofactor isn't used, so "auto" is taken here. A "cofactor" event
+    per file, its message empty and its data the cells it counted, lets a backend move its bar
+    and stop the run between files; check is asked before each file and while it waits for
+    one."""
+    p = len(channels)
+    tally = NegativeTally(p)
     raw = replace(settings, cofactor=0.0)
-    for i, _, x, rows in _each_file(samples, chosen, channels, raw, read):
-        nb = len(rows) if len(rows) >= MIN_KEPT_EVENTS else 0
-        if nb:
-            tally.add(x)
-        if on_event:
-            on_event(StageEvent("cofactor", i + 1, len(samples), "", {"cells": nb}))
+
+    def unit(i, x, rows, n_jobs):
+        if len(rows) < MIN_KEPT_EVENTS:
+            return None
+        part = NegativeTally(p)
+        part.add(x)
+        return part
+
+    each = _each_file(
+        samples, chosen, channels, raw, read, unit, check=check, memory_share=memory_share
+    )
+    with closing(each) as files:
+        for i, _, rows, part in files:
+            if part is not None:
+                tally.merge(part)
+            if on_event:
+                nb = len(rows) if part is not None else 0
+                on_event(StageEvent("cofactor", i + 1, len(samples), "", {"cells": nb}))
     if not tally.cells.any():
         raise _nothing_kept()
     return tally
@@ -276,39 +260,60 @@ def pooled_scaling(
     *,
     read: Reader = read_fcs,
     on_event: OnEvent | None = None,
+    check: Check | None = None,
+    memory_share: float = FLOW_MEMORY_SHARE,
 ) -> Scaling:
     """The Scale stage's statistics: each channel's mean, SD (ddof 0) and skewness over the cells
     make_nuggets clusters, every clustered file's kept cells after the populations, the row
     filters and the Transform stage, pooled, not per file. A file make_nuggets leaves out counts
-    for nothing. Files are read one at a time and combined by Chan's parallel update of the
-    second and third central moments in float64, so one file's events are in memory at once. A
-    channel with the same value in every cell has SD 0 and is scaled by 1, as analyze's
-    standardize does, and skewness 0. A "scale" event per file, its message empty and its data
-    the cells it counted, lets a backend move its bar and stop the run between files."""
+    for nothing. Files are read several at once (_each_file), each file's mean and second and
+    third central moments found on its own, and combined in file order by Chan's parallel update
+    in float64, so the result is the same bits however many files are read at once, and only
+    the files at once are in memory. A channel with the same value in every cell has SD 0 and is
+    scaled by 1, as analyze's standardize does, and skewness 0. A "scale" event per file, its
+    message empty and its data the cells it counted, lets a backend move its bar and stop the
+    run between files; check is asked before each file and while it waits for one."""
     p = len(channels)
     n, mean, m2, m3 = 0, np.zeros(p), np.zeros(p), np.zeros(p)
     low, high = np.full(p, np.inf), np.full(p, -np.inf)
     files = 0
-    for i, _, x, rows in _each_file(samples, chosen, channels, settings, read):
-        nb = len(rows) if len(rows) >= MIN_KEPT_EVENTS else 0
-        if nb:
-            x = np.asarray(x, dtype=np.float64)
-            mb = x.mean(axis=0)
-            d = x - mb
-            m2b, m3b = (d**2).sum(axis=0), (d**3).sum(axis=0)
-            delta, total = mb - mean, n + nb
-            m3 = (
-                m3
-                + m3b
-                + delta**3 * (n * nb * (n - nb) / total**2)
-                + 3 * delta * (n * m2b - nb * m2) / total
-            )
-            mean = mean + delta * (nb / total)
-            m2 = m2 + m2b + delta**2 * (n * nb / total)
-            n, files = total, files + 1
-            low, high = np.minimum(low, x.min(axis=0)), np.maximum(high, x.max(axis=0))
-        if on_event:
-            on_event(StageEvent("scale", i + 1, len(samples), "", {"cells": nb}))
+
+    def unit(i, x, rows, n_jobs):
+        if len(rows) < MIN_KEPT_EVENTS:
+            return None
+        x = np.asarray(x, dtype=np.float64)
+        mb = x.mean(axis=0)
+        d = x - mb
+        return mb, (d**2).sum(axis=0), (d**3).sum(axis=0), x.min(axis=0), x.max(axis=0)
+
+    each = _each_file(
+        samples,
+        chosen,
+        channels,
+        settings,
+        read,
+        unit,
+        check=check,
+        memory_share=memory_share,
+    )
+    with closing(each):
+        for i, _, rows, part in each:
+            nb = len(rows) if part is not None else 0
+            if nb:
+                mb, m2b, m3b, lo, hi = part
+                delta, total = mb - mean, n + nb
+                m3 = (
+                    m3
+                    + m3b
+                    + delta**3 * (n * nb * (n - nb) / total**2)
+                    + 3 * delta * (n * m2b - nb * m2) / total
+                )
+                mean = mean + delta * (nb / total)
+                m2 = m2 + m2b + delta**2 * (n * nb / total)
+                n, files = total, files + 1
+                low, high = np.minimum(low, lo), np.maximum(high, hi)
+            if on_event:
+                on_event(StageEvent("scale", i + 1, len(samples), "", {"cells": nb}))
     if not n:
         raise _nothing_kept()
     sd = np.sqrt(m2 / n)
@@ -317,6 +322,17 @@ def pooled_scaling(
     skew[~constant] = np.sqrt(n) * m3[~constant] / m2[~constant] ** 1.5
     mean[constant], sd[constant] = low[constant], 1.0
     return Scaling(mean, sd, n, files, skew)
+
+
+class _Nuggets(NamedTuple):
+    """make_nuggets's work on one file: its nuggets, their cell means (None for mean centers), its
+    sampled cells, and each channel's lowest and highest value among its cells."""
+
+    dn: DataNuggets
+    means: np.ndarray | None
+    sample: CellSample | None
+    low: np.ndarray
+    high: np.ndarray
 
 
 def make_nuggets(
@@ -330,30 +346,34 @@ def make_nuggets(
     filtered: dict[int, int] | None = None,
     cells: dict[int, CellSample] | None = None,
     scaling: Scaling | None = None,
+    check: Check | None = None,
+    memory_share: float = FLOW_MEMORY_SHARE,
 ) -> list[Kept]:
-    """Data nuggets of each file's kept cells, one file at a time: the file is read again, so one
-    file's events are in memory at once, and its channels go to create_dn as arcsinh(x /
-    cofactor), or as stored with cofactor 0, then centred and scaled by scaling (pooled_scaling)
-    when it is given. create_dn draws from settings.seed as settings.draws says: "r" passes
-    RDraws(seed), R's set.seed(seed) draws, so each file's nuggets are create.DN's on the same
-    cells; "numpy" passes the int seed. settings.row_filters, on the raw events, AND with the
-    populations chosen. A file keeping fewer than MIN_KEPT_EVENTS once filtered is left out, and
-    without being read when its populations alone keep too few. A "nuggets" event per file
-    carries its line, and a channel that takes one value in every cell kept gives a
-    DataNuggetWarning. filtered, when given, gets each file's kept cells that pass the filters by
-    file number, and cells each clustered file's outputs.sample_cells, its values in the
-    transform's units."""
+    """Data nuggets of each file's kept cells: the file is read again, and its channels go to
+    create_dn as arcsinh(x / cofactor), or as stored with cofactor 0, then centred and scaled by
+    scaling (pooled_scaling) when it is given. Several files are read and their nuggets made at
+    once (_each_file), settings.n_jobs shared between the files and their create_dn calls, so
+    only the files at once are in memory; a file's nuggets don't depend on how many run at once,
+    and the files' events and warnings come in file order. create_dn draws from settings.seed as
+    settings.draws says: "r" passes RDraws(seed), R's set.seed(seed) draws, so each file's
+    nuggets are create.DN's on the same cells; "numpy" passes the int seed.
+    settings.row_filters, on the raw events, AND with the populations chosen. A file keeping
+    fewer than MIN_KEPT_EVENTS once filtered is left out, and without being read when its
+    populations alone keep too few. A first "nuggets" event, file None and nothing to print, says
+    how the pass runs: data {"files": the files read, "at_once": the files at once, "n_jobs":
+    each one's create_dn n_jobs}. A "nuggets" event per file carries its line, and a channel
+    that takes one value in every cell kept gives a DataNuggetWarning. filtered, when given, gets
+    each file's kept cells that pass the filters by file number, and cells each clustered file's
+    outputs.sample_cells, its values in the transform's units. check is asked before each file
+    and while it waits for one. Before files run at once, _compile_kernels compiles create_dn's
+    kernels on this thread."""
     from datanuggets_flow.outputs import sample_cells
 
     seed = RDraws(settings.seed) if settings.draws == "r" else settings.seed
-    kept = []
-    low = high = np.full(len(channels), np.nan)
-    for i, s, x, rows in _each_file(samples, chosen, channels, settings, read):
-        if filtered is not None:
-            filtered[i + 1] = len(rows)
+
+    def unit(i, x, rows, n_jobs):
         if len(rows) < MIN_KEPT_EVENTS:
-            continue  # left out, or too few cells for data nuggets
-        low, high = np.fmin(low, x.min(axis=0)), np.fmax(high, x.max(axis=0))
+            return None  # left out, or too few cells for data nuggets
         xs = x if scaling is None else scaling.apply(x)
         dn = create_dn(
             xs,
@@ -361,54 +381,74 @@ def make_nuggets(
             dn_num1=settings.dn_num1,
             dn_num2=min(settings.dn_num2, len(x)),
             seed=seed,
-            n_jobs=settings.n_jobs,
+            n_jobs=n_jobs,
         )
         means = None if settings.center_method == "mean" else _nugget_means(xs, dn)
-        name = s["path"].name
-        kept.append(Kept(i + 1, name, rows, dn, means))
         sample = sample_cells(x, i + 1, settings) if cells is not None else None
-        if sample is not None:
-            cells[i + 1] = sample
+        return _Nuggets(dn, means, sample, x.min(axis=0), x.max(axis=0))
+
+    kept = []
+    low = high = np.full(len(channels), np.nan)
+    warm = partial(_compile_kernels, settings)
+
+    def planned(files: int, at_once: int, n_jobs: int) -> None:
         if on_event:
-            line = f"File {i + 1}, {name}: {len(x):,} cells, {dn.n_nuggets:,} nuggets"
-            data = {"cells": len(x), "nuggets": dn.n_nuggets}
-            on_event(StageEvent("nuggets", i + 1, len(samples), line, data))
+            plan = {"files": files, "at_once": at_once, "n_jobs": n_jobs}
+            on_event(StageEvent("nuggets", None, len(samples), "", plan))
+
+    each = _each_file(
+        samples,
+        chosen,
+        channels,
+        settings,
+        read,
+        unit,
+        check=check,
+        nuggets=True,
+        warm=warm,
+        planned=planned,
+        memory_share=memory_share,
+    )
+    with closing(each):
+        for i, s, rows, part in each:
+            if filtered is not None:
+                filtered[i + 1] = len(rows)
+            if part is None:
+                continue
+            low, high = np.fmin(low, part.low), np.fmax(high, part.high)
+            name, dn = s["path"].name, part.dn
+            kept.append(Kept(i + 1, name, rows, dn, part.means))
+            if part.sample is not None:
+                cells[i + 1] = part.sample
+            if on_event:
+                line = f"File {i + 1}, {name}: {len(rows):,} cells, {dn.n_nuggets:,} nuggets"
+                data = {"cells": len(rows), "nuggets": dn.n_nuggets}
+                on_event(StageEvent("nuggets", i + 1, len(samples), line, data))
     if not kept:
         raise _nothing_kept()
     _warn_constant(channels, low == high)
     return kept
 
 
-def _kept_cells(
-    sample, rows, channels, cofactor, read, filters: Sequence[RowFilter] = ()
-) -> tuple[np.ndarray, np.ndarray]:
-    """The rows that pass filters, on the raw events, and their channels, read from the file
-    again and transformed as make_nuggets clusters them: arcsinh(x / cofactor), cofactor one
-    number or one per channel, or as stored with 0. The file must still have the events and
-    channels it was gated with, since the masks choose rows by number."""
-    from datanuggets.filters import filter_mask
-
-    name = sample["path"].name
-    events, pnn, _ = read(sample["path"])
-    if len(events) != sample["n_events"]:
-        raise FlowError(
-            f"{name} isn't the file that was gated: it has {len(events):,} events, where the gated "
-            f"file had {sample['n_events']:,}"
-        )
-    if list(pnn) != list(sample["pnn"]):
-        raise FlowError(
-            f"{name} isn't the file that was gated: its channels are {', '.join(pnn)}, where the "
-            f"gated file's were {', '.join(sample['pnn'])}"
-        )
-    if filters:
-        raw = events[rows]
-        try:
-            rows = rows[filter_mask(lambda c: raw[:, pnn.index(c)], filters, len(rows))]
-        except ValueError as e:
-            raise FlowError(f"{{param}} in {name}: {e}", "row_filters") from None
-    x = events[np.ix_(rows, [pnn.index(c) for c in channels])]
-    c = np.asarray(cofactor, dtype=float)  # a tuple broadcasts over the channels
-    return np.ascontiguousarray(np.arcsinh(x / c) if np.any(c) else x), rows
+def _compile_kernels(settings: ClusterSettings) -> None:
+    """The library's create_dn on a small grid (WARM_GRID), on this thread, before make_nuggets
+    runs files at once, its result thrown away. numba compiles a kernel on its first call in a
+    process, when its cache is cold or can't be written, and compiles under
+    warnings.catch_warnings, which swaps the process's showwarning while it compiles (unless
+    Python 3.14's context-aware warnings are on): compiling on a worker, it would take the
+    warnings other files raise meanwhile and show them at the compiling file's turn, or a later
+    one. Compiled here, the workers only call the kernels; with numba's cache warm this only
+    loads them. It makes its own draws from
+    settings.seed, as settings.draws says, so the run's are untouched, and returns no cells as
+    they are, so it warns of nothing."""
+    x = np.ascontiguousarray(np.indices(WARM_GRID).reshape(len(WARM_GRID), -1).T, np.float64)
+    datanuggets.create_dn(
+        x,
+        center_method=settings.center_method,
+        dn_num1=WARM_DN_NUM1,
+        dn_num2=WARM_DN_NUM2,
+        seed=RDraws(settings.seed) if settings.draws == "r" else settings.seed,
+    )
 
 
 def _nugget_means(x: np.ndarray, dn) -> np.ndarray:

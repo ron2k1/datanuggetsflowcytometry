@@ -7,10 +7,15 @@ from __future__ import annotations
 from pathlib import Path
 
 from dnapp.core.config import MAX_PCS
-from dnapp.core.errors import ApiError
-from dnapp.core.package import flow
 from dnapp.core.payload import ints, q, read_csv, short
-from dnapp.core.run_outputs import clusters, flow_groups, group_order, kept_files
+from dnapp.core.run_outputs import (
+    clusters,
+    flow_groups,
+    flow_nuggets,
+    flow_transform,
+    group_order,
+    kept_files,
+)
 
 
 def _pca(out: Path, key_cols, key_frame) -> dict | None:
@@ -49,38 +54,6 @@ def _tsne(out: Path, key_cols, key_frame) -> dict | None:
     if d2 is None:
         return None
     return {"d2": d2, "d3": _fit(out / "tsne3d.csv", key_cols, key_frame, 3)}
-
-
-def flow_nuggets(out: Path):
-    import pandas as pd
-
-    parts = []
-    for f in sorted(out.glob("nuggets_*.csv"), key=lambda p: int(p.stem.split("_")[1])):
-        df = read_csv(f)
-        df.insert(0, "file_number", int(f.stem.split("_")[1]))
-        parts.append(df)
-    if not parts:
-        raise ApiError("wrong_state", "This run has no nugget tables.")
-    nug = pd.concat(parts, ignore_index=True)
-    return nug[nug["weight"].to_numpy(dtype=float) > 0].reset_index(drop=True)
-
-
-def flow_transform(record: dict) -> list[dict]:
-    """A flow plot's transform list: the Transform stage as run.json records it, unrounded, then
-    the Scale stage as {"name": "scale", "mean", "sd"} when run.json records one. The Transform
-    stage is arcsinh with cofactor_from "auto" and cofactors, one per channel in the order of
-    columns, with negative_fraction, negative_sd, floor and min_negative_fraction; or arcsinh
-    with the one cofactor set; or, for a run.json of the earlier header rule, arcsinh with its
-    one auto cofactor and the range it was picked by. none adds nothing; a run.json from before
-    cofactor_from reads as set, and one from before the stage was recorded takes its settings'
-    cofactor. The centers are in the Transform stage's units either way, since the CSVs undo the
-    Scale stage, so "scale" says what the nuggets were clustered on, not how to read them."""
-    t = flow.run_transform(record)
-    steps = [t] if t.get("name") == "arcsinh" else []
-    st = record.get("standardize")
-    if isinstance(st, dict):
-        steps.append({"name": "scale", "mean": q(st["mean"]), "sd": q(st["sd"])})
-    return steps
 
 
 def flow_plot(rid: str, out: Path, record: dict, settings: dict) -> dict:

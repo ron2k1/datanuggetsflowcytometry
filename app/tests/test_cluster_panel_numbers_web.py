@@ -19,6 +19,7 @@ NODE = shutil.which("node")
 MODULES = (
     "shared/config.js",
     "shared/format.js",
+    "shared/cells.js",
     "features/cluster-panel/stats.js",
     "features/cluster-panel/numbers.js",
 )
@@ -73,6 +74,8 @@ def test_the_hover_label_names_the_box_and_gives_all_five_numbers_and_n(js):
         "<b>CD3 &lt;BV421&gt;</b><br>median 1.235<br>quartiles 0.8123 to 1.6"
         "<br>whiskers -0.5 to 2.75<br>1,234 sampled cells"
     )
+    got = js(f"return num.boxHover('Cluster 3', {json.dumps(BOX)}, 1234, 32841);")
+    assert got.endswith("<br>whiskers -0.5 to 2.75<br>32,841 cells · 1,234 sampled")
 
 
 def test_hover_points_run_evenly_along_each_box_from_whisker_to_whisker(js):
@@ -115,11 +118,14 @@ def test_the_one_marker_table_counts_each_row_and_marks_a_row_with_no_box(js):
         {"label": "Group A", "s": None, "n": 3},
     ]
     got = js(f"return [num.PART_HEAD, num.partRows({json.dumps(rows)})];")
-    assert got[0] == ["", "Cells", "Median", "Q1 to Q3", "Whiskers"]
+    assert got[0] == ["", "Cells", "Sampled", "Median", "Q1 to Q3", "Whiskers"]
     assert got[1] == [
-        ["Cluster 2", "1,234", "1.235", "0.8123 to 1.6", "-0.5 to 2.75"],
-        ["Group A", "3", "–", "–", "–"],
+        ["Cluster 2", "–", "1,234", "1.235", "0.8123 to 1.6", "-0.5 to 2.75"],
+        ["Group A", "–", "3", "–", "–", "–"],
     ]
+    cells = [{**rows[0], "cells": 18046}, {**rows[1], "cells": 7}]
+    got = js(f"return num.partRows({json.dumps(cells)});")
+    assert [r[:3] for r in got] == [["Cluster 2", "18,046", "1,234"], ["Group A", "7", "3"]]
 
 
 def test_the_tables_carry_the_boxes_stats_js_makes_from_r7(js):

@@ -18,6 +18,8 @@ from dnapp.core.http import HostCheck, SecurityHeaders, WebFiles, allowed_names
 from dnapp.core.limits import Limits
 from dnapp.core.state import State, disk_free
 from dnapp.core.workspace import Workspaces
+from dnapp.features.cellrows import router as cellrows_router
+from dnapp.features.cellrows.service import CellRows
 from dnapp.features.compare import router as compare_router
 from dnapp.features.datasets import router as datasets_router
 from dnapp.features.datasets.service import Datasets
@@ -36,6 +38,9 @@ from dnapp.features.livecells.worker import livecells_work
 from dnapp.features.meta import router as meta_router
 from dnapp.features.meta.service import app_version
 from dnapp.features.plot import router as plot_router
+from dnapp.features.report import router as report_router
+from dnapp.features.report.service import Reports
+from dnapp.features.report.worker import report_work
 from dnapp.features.runs import router as runs_router
 from dnapp.features.runs.service import Runs
 from dnapp.features.uploads import router as uploads_router
@@ -47,6 +52,7 @@ JOB_KINDS = {
     "gate": gate_work,
     "flow": flow_work,
     "livecells": livecells_work,
+    "report": report_work,
 }
 
 
@@ -63,8 +69,11 @@ def build_state(settings: Settings, clock: Callable[[], float], free_bytes) -> S
     gates = Gates(jobs, scrub)
     runs = Runs(settings, jobs, limits, scrub)
     live = LiveCells(settings, jobs, gates, scrub)
-    for ws in workspaces.all():  # the sets the last run of the server cut off
+    reports = Reports(settings, jobs, clock)
+    cells = CellRows(settings)
+    for ws in workspaces.all():  # the sets and reports the last run of the server cut off
         live.recover(ws)
+        reports.recover(ws)
     return State(
         settings=settings,
         clock=clock,
@@ -82,10 +91,13 @@ def build_state(settings: Settings, clock: Callable[[], float], free_bytes) -> S
             "runs": runs,
             "jobs": jobs,
             "datasets": Datasets(),
+            "reports": reports,
         },
         upload_users=[gates],  # a run holds its files through its gate, which holds them
         gate_users=[runs, live],
-        features={"livecells": live},
+        # a run's reports go with it, and one being made holds it; its cells tables go with it
+        run_users=[reports, cells],
+        features={"livecells": live, "reports": reports, "cellrows": cells},
     )
 
 
@@ -147,6 +159,8 @@ def create_app(
         livecells_router,
         runs_router,
         plot_router,
+        cellrows_router,
+        report_router,
         compare_router,
         downloads_router,
     ):

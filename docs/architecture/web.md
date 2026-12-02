@@ -35,6 +35,9 @@ app/web/
     datasets.js        the FCS uploads grouped by their set of colour channels (groupDatasets,
                        datasetKey), and the words for what one lacks or adds against another and
                        for stains that differ (diffText, stainText, newDatasetNotes)
+    cells.js           a run's exact cells, summed once from its nuggets' weights (cellTotals: in
+                       all, per cluster, per file, per cluster and file), a share of them
+                       (share), and the 'N of T cells shown' words (shownText)
     dom.js, format.js, forms.js, icons.js, menu.js
     styles/            tokens.css, base.css, components.css, forms.css
   features/<name>/     index.js (exports mount), its other parts, <name>.css
@@ -49,19 +52,22 @@ app/web/
 |---|---|
 | `shell` | the frame: titlebar menus, crumbs, the editor that draws the active tab's view, status bar, narrow-screen drawer, keyboard |
 | `theme` | the titlebar theme button |
-| `explorer` | the side tree: Start, the FCS uploads by dataset (a mark on one whose stains differ, and a name typed in place), gates, flow runs and live jobs; a delete button on each file and gate ([deleting.md](../app/deleting.md)) |
+| `explorer` | the side tree: Start, the FCS uploads by dataset (a dataset's row opens its tab and its folder, and its chevron, a button of its own, folds the folder; a mark on one whose stains differ, and a name typed in place), gates, flow runs and live jobs; a delete button on each file and gate ([deleting.md](../app/deleting.md)) |
 | `tabs` | the tab strip and its "+" menu |
 | `terminal` | the bottom panel: the open tab's Output and the session's Activity log |
-| `start` | the Start tab: steps (Live cells is named only while a part is in slot `gate.livecells`, as the picker does), drop zone, demo data |
+| `start` | the Start tab: steps (Live cells is named only while a part is in slot `gate.livecells`, as the picker does), drop zone, and demo data only when `/demos` lists an FCS demo whose files are on the server (the image has none, so it shows no demo section) |
 | `run-locally` | the "Run it locally" tab |
 | `upload` | the uploader (chooser, drops, progress; FCS files only, known by their header whatever their name, which it reads before sending a file; a toast for each dataset a batch makes while another is there) and the upload tab with its dataset and channels; owns slot `upload.fcs` |
-| `gate` | the "Find populations" form in slot `upload.fcs`, which offers only the opened file's dataset, and the gate's full figure tab |
+| `dataset` | a dataset's tab, `dataset:<n>`, opened from its row in the explorer: its name with its files, colour channels, events and size, what it lacks or adds against the dataset with the most files, any stains that differ between its files, and its colour channels with their stains, then the parts in slot `dataset.gate`; owns slot `dataset.gate` |
+| `gate` | the "Find populations" form, in slot `upload.fcs`, which offers only the opened file's dataset, and in slot `dataset.gate`, which lists every file of the dataset with its events and size, ticked up to the files-per-gate cap, and says, as the ticks change, how many the cap leaves unticked or how many to untick; and the gate's full figure tab. Files added from either form are ticked while the cap leaves room. Both slots draw one form and send `POST /flow/gates` the same way |
 | `population-picker` | a finished gate's steps: populations and groups, then whatever part is in slot `gate.livecells`, then the Transform and Scale stages (the cofactor on Auto by default, which picks one per channel from the run's cells when it starts, so the form shows the rule rather than a number; a typed number applies to every channel, and "Use auto" goes back), the cluster settings and Cluster; owns slot `gate.livecells` |
-| `live-cells` | the Live cells step, as the part in slot `gate.livecells`: a marker-channel dropdown per row (viability dye, CD45, and any added with "Add a channel"), a histogram per row with a line to click, drag or type, the counts that pass, and the row filters it hands the cluster settings. Without it the picker goes from populations straight to Cluster |
+| `live-cells` | the Live cells step, as the part in slot `gate.livecells`: a marker-channel dropdown per row (viability dye, CD45, and any added with "Add a channel"; no scatter or Time; each row named after the marker it filters), a histogram per row with a line to click, drag or type, the counts that pass, and the row filters it hands the cluster settings. Without it the picker goes from populations straight to Cluster |
 | `jobs` | polling every queued or running job, and the job tab |
-| `plot` | one run's nuggets or cells in 2D, 3D, pairs or parallel coordinates, with toolbar and inspector, the point card (a clicked point's values as plotted and in the file's units), and the bar under the canvas that opens a cluster's box plots (`EV.boxPlots`); owns slot `plot.legend` |
-| `legend` | the cluster legend, as the part in slot `plot.legend` |
-| `cluster-panel` | the box plots tab, `cluster:<run>` ([cluster-panel.md](../app/cluster-panel.md)), opened by `EV.boxPlots` or the + menu: one cluster's cells per group or file, each marker's box against the rest of the run's, and one marker's box per group |
+| `plot` | one run's nuggets or cells in 2D, 3D, pairs or parallel coordinates, with toolbar and inspector, the point card (a clicked point's values as plotted and in the file's units), and the bar under the canvas that opens a cluster's box plots (`EV.boxPlots`); owns slot `plot.legend`. Its header leads with the exact cells of the clusters shown, and follows hide and isolate; its status bar gives the run's cells, then its nuggets or sampled cells; both are exact in both views |
+| `legend` | the cluster legend, as the part in slot `plot.legend`: each cluster's cells and share of the run's first, the nuggets or sampled cells in its tooltip, and a summary of the cells shown |
+| `cluster-panel` | the box plots tab, `cluster:<run>` ([cluster-panel.md](../app/cluster-panel.md)), opened by `EV.boxPlots` or the + menu: one cluster's cells per group or file, each marker's box against the rest of the run's, and one marker's box per group, then whatever part is in slot `cluster.more`; owns slot `cluster.more` |
+| `report` | the Create report button, as the part in slot `cluster.more`, and a run's Reports tab, `report:<run>` ([report.md](../app/report.md)), also opened by the explorer or the + menu: the builder of comparisons (one or more clusters against clusters or the rest of the run, with their exact cells as the box plots tab counts them and the server's checks in its words), then the run's reports with progress, Cancel, the PDF to download and Delete |
+| `cell-rows` | a cells table, `cellrows:<run>~c<cluster>` or `cellrows:<run>~f<file>n<nugget0>` ([cell-rows.md](../app/cell-rows.md)), opened by the point card (`EV.cellRows`) or the Cells of cluster C button, its part in slot `cluster.more`: each cell's file, upload, FCS event and check, nugget, cluster, distance and values, sorted, paged and filtered to a file on the server, and its CSV |
 | `compare` | Compare samples for flow runs; the group summary and marker differences are labelled descriptive (no significance test) |
 | `files` | a run's download links and zip |
 | `record` | a run's settings and run.json as JSON trees, with a flow run's Transform and Scale stages in words above them |
@@ -102,6 +108,13 @@ when a workspace reload is on its way at the same time. In fixture mode `fixture
 POST /datasets itself, with the server's checks and words, and keeps the names until the page
 reloads. At the cap on names it removes those of the sets that neither the recorded workspace's
 uploads nor the files read in the tab have, as the server does with its uploads.
+
+A dataset's tab key is the store's `datasetTab(d)`, `dataset:<n>`, where n numbers each set of
+colour channels the page has met, and `datasetByTab(key)` finds the dataset again. A set keeps its
+number for as long as the page is open, as the tabs are kept, so the tab stays on its dataset
+through a rename, its files coming and going and a workspace reload. When `deleteUpload` or a
+workspace reload leaves a dataset without files, the store closes its tab as it closes a deleted
+file's.
 
 **Events.** Features tell each other about changes only with `emit(EV.<name>, payload)` and
 `subscribe(EV.<name>, f)`. Every name and its payload typedef is declared in

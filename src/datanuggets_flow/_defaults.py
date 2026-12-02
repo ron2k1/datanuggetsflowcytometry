@@ -1,11 +1,12 @@
 """datanuggets-flow's default values, kept in one place: the flow's own, and the library
-defaults its settings start from (SEED to CENTER_METHODS, TSNE_PERPLEXITY and TSNE_SEED), copied
-because the library keeps them private. tests/flow/test_flow_library_pins.py checks each copy
-against the library's public behaviour."""
+defaults its settings start from (SEED to CENTER_METHODS, TSNE_PERPLEXITY and TSNE_SEED) or its
+memory estimate uses (DN_CHUNK), copied because the library keeps them private.
+tests/flow/test_flow_library_pins.py checks each copy against the library's public behaviour."""
 
 SEED = 291102  # WCluster's Wkmeans and DN.Wkmeans default to it too
 SEED_MAX = 2**31 - 1  # R's .Machine$integer.max, the largest seed set.seed and RDraws take
 DN_NUM1 = 10_000
+DN_CHUNK = 5000  # create_dn's default r: the rows in each chunk it reduces on its own thread
 CENTER_METHODS = ("mean", "random", "original")
 
 
@@ -72,6 +73,16 @@ FLOW_STANDARDIZE = True
 FLOW_SKEW_WARN = 5.0
 FLOW_DN_NUM2 = 1000
 FLOW_N_JOBS = -1
+# the clustering passes read and work on several files at once (_pipeline.perfile), n_jobs shared
+# between the files at once and each one's create_dn threads. As many files run at once as fit in
+# FLOW_MEMORY_SHARE of the memory free when a pass starts, by an estimate of each one's peak: a
+# read holds about FLOW_READ_PEAK times its float64 events; one at a time where the memory free
+# can't be read. The calling thread waits for a file FLOW_WAIT_S at a time, asking the run's
+# cancel check in between, and the threads are named FLOW_THREAD_PREFIX
+FLOW_MEMORY_SHARE = 0.8
+FLOW_READ_PEAK = 1.6
+FLOW_WAIT_S = 0.25
+FLOW_THREAD_PREFIX = "datanuggets-flow"
 FLOW_K = 8
 # the flow's clustering of the pooled nuggets: weighted k-means, WCluster 1.3.0's Wkmeans, R's
 # implementation of Algorithm 3 of Beavers et al. (JCGS 34(1), 2025), or the hierarchical tree

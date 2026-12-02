@@ -1,6 +1,6 @@
 """Workspaces: one folder per trial cookie (or the single local one) holding meta.json, uploads/,
-gates/, runs/ and jobs/. meta.json keeps the uploads, gates, runs, live-cells and dataset-name
-records and the id counters; jobs keep their own JSON files (features/jobs). A live-cells set's
+gates/, runs/, jobs/ and reports/. meta.json keeps the uploads, gates, runs, live-cells, dataset-name
+and report records and the id counters; jobs keep their own JSON files (features/jobs). A live-cells set's
 files sit in its gate's folder, so it has no folder of its own here, and a dataset name has no
 files at all."""
 
@@ -28,10 +28,11 @@ from dnapp.core.config import (
 )
 
 META = "meta.json"
-SUBDIRS = ("uploads", "gates", "runs", "jobs")
-# a meta.json from before livecells or datasets reads each as {}
-KINDS = ("uploads", "gates", "runs", "livecells", "datasets")
-PREFIX = {"uploads": "u", "gates": "g", "runs": "r", "jobs": "j", "livecells": "l", "datasets": "d"}
+SUBDIRS = ("uploads", "gates", "runs", "jobs", "reports")
+# a meta.json from before livecells, datasets or reports reads each as {}
+KINDS = ("uploads", "gates", "runs", "livecells", "datasets", "reports")
+PREFIX = {"uploads": "u", "gates": "g", "runs": "r", "jobs": "j", "livecells": "l", "datasets": "d",
+          "reports": "p"}  # fmt: skip
 _UNSAFE = re.compile(r"[^A-Za-z0-9._-]")
 
 

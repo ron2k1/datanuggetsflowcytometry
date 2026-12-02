@@ -12,7 +12,7 @@ A flow cytometry experiment can produce millions of events across dozens of samp
 
 The package builds on [`datanuggets`](https://pypi.org/project/datanuggets/), a Python port of the R packages `datanugget` and `WCluster`. It offers a local web app, a command-line interface and a Python API.
 
-> **Research alpha (`0.1.0a6`).** This is an exploratory analysis tool. It isn't an automated cell-type identification system or a validated clinical analysis system. Its clusters are mathematical groupings, and they aren't confirmed biological populations. The API and analysis defaults may change.
+> **Research alpha (`0.1.0a7`).** This is an exploratory analysis tool. It isn't an automated cell-type identification system or a validated clinical analysis system. Its clusters are mathematical groupings, and they aren't confirmed biological populations. The API and analysis defaults may change.
 
 [Project page](https://ron2k1.github.io/datanuggetsflowcytometry/) · [App guide](https://github.com/ron2k1/datanuggetsflowcytometry/blob/main/docs/app/running-locally.md) · [Command reference](https://github.com/ron2k1/datanuggetsflowcytometry/blob/main/docs/cli.md) · [Python API](https://github.com/ron2k1/datanuggetsflowcytometry/blob/main/docs/api.md) · [Methodology](https://github.com/ron2k1/datanuggetsflowcytometry/blob/main/docs/methodology.md) · [Limitations](https://github.com/ron2k1/datanuggetsflowcytometry/blob/main/docs/limitations.md)
 
@@ -23,14 +23,14 @@ The package builds on [`datanuggets`](https://pypi.org/project/datanuggets/), a 
 With Docker installed, run:
 
 ```sh
-docker run --rm -p 127.0.0.1:8000:8000 -v datanuggets-data:/data ghcr.io/ron2k1/datanuggets-flow:0.1.0a6
+docker run --rm -p 127.0.0.1:8000:8000 -v datanuggets-data:/data ghcr.io/ron2k1/datanuggets-flow:0.1.0a7
 ```
 
 Open <http://127.0.0.1:8000> in your browser. The app lets you inspect candidate gates, choose which populations to include, run the clustering and explore the results with interactive plots.
 
 The address is bound to your own computer rather than your local network. The named Docker volume keeps uploads and completed runs between containers. The analysis runs on your computer. Downloading the container image itself requires a network connection. Check your environment's network and data-handling requirements before you use sensitive files.
 
-The image includes a small public PBMC demonstration dataset of four FCS files, so you can explore the workflow before adding your own. The [app guide](https://github.com/ron2k1/datanuggetsflowcytometry/blob/main/docs/app/running-locally.md) covers the app's settings and building the image from source.
+The image ships no datasets. A new workspace starts empty, and you upload your own FCS files from your computer. The [app guide](https://github.com/ron2k1/datanuggetsflowcytometry/blob/main/docs/app/running-locally.md) covers the app's settings and building the image from source.
 
 ![The population step of the app, with each file's scatter density and tick boxes for its candidate populations](https://github.com/ron2k1/datanuggetsflowcytometry/raw/main/docs/images/app-populations.png)
 
@@ -45,7 +45,7 @@ The cluster step is where you set the number of clusters and how many nuggets ea
 The package requires Python 3.12 or newer and a platform that the underlying `datanuggets` package supports. Those are Windows x64, Apple silicon Macs running macOS 12 or newer, and Linux x86-64 or ARM64 with glibc 2.27 or newer. Install the pinned alpha:
 
 ```sh
-python -m pip install "datanuggets-flow==0.1.0a6"
+python -m pip install "datanuggets-flow==0.1.0a7"
 ```
 
 The package uses `datanuggets` for reduction and weighted clustering, `flowio` for FCS input, and pandas, matplotlib and scikit-learn for analysis and reporting.
@@ -195,4 +195,4 @@ Beavers, T. E., Cheng, G., Duan, Y., Cabrera, J., Lubomirski, M., Amaratunga, D.
 
 The data nugget reduction and weighted clustering methods belong to their original researchers and the maintainers of the R `datanugget` and `WCluster` packages. `datanuggets-flow` builds on the [`datanuggets`](https://github.com/ron2k1/datanuggets) Python port. The scatter gate finder adapts Python code supplied by Prof. Javier Cabrera. The [third-party notices](https://github.com/ron2k1/datanuggetsflowcytometry/blob/main/THIRD_PARTY.md) record the permissions and the upstream licenses.
 
-The demonstration files in the app and the recorded test data come from Stefanie Kreutmair and Susanne Unger (2026), *Flow cytometry data of PBMC of critically ill, mechanically ventilated patients* (V1), Zenodo, [doi:10.5281/zenodo.22079206](https://doi.org/10.5281/zenodo.22079206).
+The PBMC files in the screenshots and the recorded test data come from Stefanie Kreutmair and Susanne Unger (2026), *Flow cytometry data of PBMC of critically ill, mechanically ventilated patients* (V1), Zenodo, [doi:10.5281/zenodo.22079206](https://doi.org/10.5281/zenodo.22079206).

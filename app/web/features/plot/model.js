@@ -3,7 +3,9 @@
 // 2-D fit, 'u0' = t-SNE 1 of the 3-D fit (a fit of its own, not the 2-D one plus an axis).
 // Every value is exactly a payload number. A run's centers are in its Transform stage's units:
 // the Scale stage is recorded as "scale" and the tables undo it, so the plot names those units
-// (shared/cofactor.js plotUnits).
+// (shared/cofactor.js plotUnits). Its cells per cluster are exact in both sources
+// (shared/cells.js): the Cells view's points are a sample, so its counts are points, not cells.
+import { cellTotals } from '../../shared/cells.js';
 
 export function makeModel(P, cells, src) {
   const useCells = src === 'cells' && !!cells;
@@ -49,7 +51,7 @@ export function makeModel(P, cells, src) {
   for (const c of cl) counts.set(c, (counts.get(c) || 0) + 1);
 
   return {
-    src: useCells ? 'cells' : 'nuggets', n, nPC, tsne, colors, counts,
+    src: useCells ? 'cells' : 'nuggets', n, nPC, tsne, colors, counts, cellTotals: cellTotals(P.nuggets),
     cluster: cl,
     file: useCells ? cells.file : P.nuggets.file,
     weight: useCells ? null : P.nuggets.weight,

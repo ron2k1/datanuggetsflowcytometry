@@ -66,7 +66,12 @@ def _spilled(path, off):
 
 
 def test_spillover_warns_only_off_the_identity_and_the_cli_prints_it(tmp_path, capsys):
-    text = "c.fcs has a compensation matrix, but its events are clustered as stored, uncompensated"
+    # as stored, which is compensated already for a file exported so: the warning says only that
+    # nothing applies the matrix
+    text = (
+        "c.fcs has a compensation matrix, but its events are clustered as stored, with no "
+        "compensation applied"
+    )
     with warnings.catch_warnings():
         warnings.simplefilter("error")  # a warning fails the read
         for name, off in (("a.fcs", 0), ("b.fcs", 1e-4)):

@@ -15,6 +15,7 @@ The library a backend runs the flow pipeline with. It holds no code of its own. 
 | `selection` | `--pops` read as population numbers file by file, the events they keep, and `--groups` |
 | `gating` | the gate step: each file gated with the finder, and its populations counted and described |
 | `cofactor` | the arcsinh cofactor for a run: a number as given, or `auto`, picked per channel from the raw values of the cells the run clusters |
+| `perfile` | a pass over the files: each file's kept cells read and worked on, up to `n_jobs` files at once within the run's share of the memory free (`memory_share`, 0.8 by default), the results taken in file order with the files' warnings |
 | `clustering` | the channels to cluster, each file's kept cells as nuggets, every file's nuggets clustered together by weighted k-means or the hierarchical tree, and the t-SNE |
 | `tables` | `selection.csv` and the run's result tables, and the CSV files they are written to |
 | `stages` | `gate_stage` and `cluster_stage`, which run the steps in order and save the figures; the only part that draws |

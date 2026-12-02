@@ -77,6 +77,11 @@ export const ZOOM_3D = { wheelMax: 20, wheelScale: 200, maxZoom: 1e4 };
 export const BOX_MIN_CELLS = 5;
 // Invisible points along each of the panel's boxes, whisker to whisker, that carry its hover label.
 export const BOX_HOVER_POINTS = 24;
+// Reports (features/report): a title's characters, the server's REPORT_TITLE_MAX (core/config.py;
+// app/tests pins it), and the comparisons in one report when /config has no
+// limits.report_comparisons_max (the trial cap; a local server's is its k cap).
+export const REPORT_TITLE_MAX = 120;
+export const REPORT_COMPARISONS_FALLBACK = 24;
 // The inspector's Point size: a factor on every size above, nuggets and cells alike, applied after
 // a large run's shrink.
 export const POINT_SCALE = { min: 0.5, max: 3, step: 0.1, start: 1 };

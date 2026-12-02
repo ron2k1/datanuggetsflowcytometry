@@ -31,6 +31,7 @@ import shutil
 import sys
 import warnings
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -55,6 +56,7 @@ from datanuggets_flow._pick.args import (
     per_file,  # noqa: F401
 )
 from datanuggets_flow._pick.prompt import _ask, _choose_pops, _live_input  # noqa: F401
+from datanuggets_flow._pipeline import perfile
 from datanuggets_flow.exceptions import FlowError
 from datanuggets_flow.pipeline import parse_pops, pick_events  # noqa: F401
 from datanuggets_flow.settings import ClusterSettings, GateSettings, cli_flag
@@ -63,7 +65,9 @@ from datanuggets_flow.settings import ClusterSettings, GateSettings, cli_flag
 @contextmanager
 def _printed_warnings():
     """Each DataNuggetWarning raised in the block printed once, when it is raised, as a line of
-    the run's output; other warnings (flowio's, scikit-learn's) shown as they would have been."""
+    the run's output; other warnings (flowio's, scikit-learn's) shown as they would have been.
+    showwarning is put back after, which catch_warnings doesn't do with context-aware warnings
+    (Python 3.14)."""
     show, seen = warnings.showwarning, set()
 
     def line(message, category, filename, lineno, file=None, text=None):
@@ -73,16 +77,45 @@ def _printed_warnings():
             seen.add(str(message))
             print(f"warning: {message}")
 
-    with warnings.catch_warnings():
-        warnings.simplefilter("always", DataNuggetWarning)
-        warnings.showwarning = line
-        yield
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("always", DataNuggetWarning)
+            warnings.showwarning = line
+            yield
+    finally:
+        warnings.showwarning = show
+
+
+@contextmanager
+def _read_warnings():
+    """A read's warnings, as _printed_warnings shows them. On a thread reading one of several
+    files at once, which mustn't change the process's warnings state, they are held instead and
+    each DataNuggetWarning's line printed, or other warning shown, at the file's turn
+    (perfile.defer), so the run prints the same lines in the same order as one file at a time."""
+    if not perfile.relaying():
+        with _printed_warnings():
+            yield
+        return
+    caught: list = []
+    try:
+        with perfile.captured() as caught:
+            yield
+    finally:
+        seen = set()
+        for item in caught:
+            message, category = item[0], item[1]
+            if not issubclass(category, DataNuggetWarning):
+                perfile.defer(item)
+            elif str(message) not in seen:
+                seen.add(str(message))
+                perfile.defer(partial(print, f"warning: {message}"))
 
 
 def read_fcs(path) -> tuple[np.ndarray, list[str], list[str]]:
-    """pipeline.read_fcs, its spillover warning printed as a line of the run's output. Every step
-    reads through this name, so a test can stand in for the FCS reader."""
-    with _printed_warnings():
+    """pipeline.read_fcs, its spillover warning printed as a line of the run's output, in file
+    order when several files are read at once. Every step reads through this name, so a test can
+    stand in for the FCS reader."""
+    with _read_warnings():
         return pipeline.read_fcs(path)
 
 

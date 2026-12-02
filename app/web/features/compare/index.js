@@ -2,10 +2,11 @@
 // and a counts/percent table; with groups, the group summary (mean, SD, diff and log2FC against
 // the reference group) and marker means per group with a difference view, both descriptive (no
 // test). Clicking a cluster anywhere opens the plot with that cluster selected. Every number is
-// a payload number.
+// a payload number. Cells lead: a sample's or a group's cells in a cluster come before their
+// share.
 import { el, docHead, seg } from '../../shared/dom.js';
 import { svg } from '../../shared/icons.js';
-import { fmtInt, fmtNum } from '../../shared/format.js';
+import { fmtInt, fmtNum, plural } from '../../shared/format.js';
 import { runTransform, perChannel, cofactorTag, transformText } from '../../shared/cofactor.js';
 import { plotTheme, baseLayout, groupColor } from '../../shared/plot-base.js';
 import { api } from '../../shared/api/index.js';
@@ -66,18 +67,23 @@ function render(body, key) {
     const fileName = f => `F${f.number} ${esc(f.name)}`;
     const groups = C.groups && C.groups.length ? C.groups : null;
     const demo = allUploads().some(u => u.demo && C.files.some(f => f.name === u.name));
+    // The cells of cluster j: in group g's samples, and in all of them; and the run's cells.
+    const gcells = (g, j) => C.files.reduce((s, f, i) => s + (f.group === g ? C.counts[i][j] : 0), 0);
+    const ccells = ks.map((_, j) => C.counts.reduce((s, row) => s + row[j], 0));
+    const total = C.files.reduce((s, f) => s + f.cells, 0);
+    const cellsText = (i, j) => `${fmtInt(C.counts[i][j])} cells (${pct(C.percent[i][j])} of the sample)`;
 
     // 1. Shares per sample.
     const heat = T => ({
       data: [{ type: 'heatmap', z: C.percent, x: ks.map(c => `C${c}`), y: C.files.map(fileName), colorscale: T.seq, zmin: 0,
         customdata: C.percent.map(row => row.map((_, j) => ks[j])), xgap: 1, ygap: 1,
-        text: C.percent.map((row, i) => row.map((v, j) => `${fileName(C.files[i])}<br>Cluster ${ks[j]}: ${pct(v)} (${fmtInt(C.counts[i][j])} cells)`)),
+        text: C.percent.map((row, i) => row.map((_, j) => `${fileName(C.files[i])}<br>Cluster ${ks[j]}: ${cellsText(i, j)}`)),
         hovertemplate: '%{text}<extra></extra>', colorbar: { title: { text: '% of sample', side: 'right' }, thickness: 10, outlinewidth: 0, tickfont: { size: 9.5, color: T.fg3 } } }],
       layout: { margin: { l: 10, r: 10, t: 8, b: 40 }, xaxis: axis(T, 'Cluster', { type: 'category' }), yaxis: axis(T, '', { autorange: 'reversed', type: 'category' }) },
     });
     const bars = T => ({
       data: ks.map((c, j) => ({ type: 'bar', name: `Cluster ${c}`, orientation: 'h', y: C.files.map(fileName), x: C.percent.map(row => row[j]), marker: { color: col(c), line: { width: 0 } },
-        customdata: C.files.map(() => c), text: C.files.map((f, i) => `${fileName(f)}<br>Cluster ${c}: ${pct(C.percent[i][j])} (${fmtInt(C.counts[i][j])} cells)`),
+        customdata: C.files.map(() => c), text: C.files.map((f, i) => `${fileName(f)}<br>Cluster ${c}: ${cellsText(i, j)}`),
         textposition: 'none', hovertemplate: '%{text}<extra></extra>' })),
       layout: { barmode: 'stack', showlegend: false, margin: { l: 10, r: 14, t: 8, b: 40 }, xaxis: axis(T, '% of the sample\'s kept cells', { range: [0, 100] }), yaxis: axis(T, '', { autorange: 'reversed', type: 'category' }) },
     });
@@ -90,13 +96,16 @@ function render(body, key) {
           ...ks.map(c => el('th', { class: 'num sortable', title: `Show cluster ${c} in the plot`, onclick: () => focusCluster(rid, c) }, el('span', { class: 'sw', style: `background:${col(c)}` }), `C${c}`)))),
         el('tbody', {}, ...C.files.map((f, i) => el('tr', {},
           el('td', { text: `F${f.number} ${f.name}` }), el('td', { text: f.group || '–' }), el('td', { class: 'num', text: fmtInt(f.cells) }),
-          ...ks.map((_, j) => el('td', { class: 'num', text: pc ? pct(C.percent[i][j]) : fmtInt(C.counts[i][j]) })))))));
+          ...ks.map((_, j) => el('td', { class: 'num', text: pc ? pct(C.percent[i][j]) : fmtInt(C.counts[i][j]), title: pc ? `${fmtInt(C.counts[i][j])} cells` : null }))))),
+        // All samples: each cluster's cells, or its share of the run's cells.
+        el('tfoot', {}, el('tr', {}, el('td', { text: 'All samples' }), el('td', { text: '–' }), el('td', { class: 'num', text: fmtInt(total) }),
+          ...ccells.map(n => el('td', { class: 'num', text: pc ? pct(total ? (100 * n) / total : null) : fmtInt(n), title: pc ? `${fmtInt(n)} cells` : null }))))));
     };
     drawTable();
     const tableSeg = seg('Table shows', [['percent', 'Percent'], ['counts', 'Counts']], st.table, v => { st.table = v; drawTable(); tableSeg.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', String(['percent', 'counts'][i] === v))); });
 
     const out = [
-      docHead(`Compare samples · ${rid}`, `${C.files.length} samples, K=${k}. Shares are of each sample's kept cells. Click a cluster in a chart or a column head to open it in the plot.`,
+      docHead(`Compare samples · ${rid}`, `${C.files.length} samples, ${fmtInt(total)} cells, k = ${k}. Shares are of each sample's kept cells. Click a cluster in a chart or a column head to open it in the plot.`,
         el('button', { type: 'button', class: 'btn', html: svg('plot') + '<span>Open the plot</span>', onclick: () => openTab(`plot:${rid}`) })),
       demo ? el('div', { class: 'callout info', style: 'margin-bottom:14px', text: 'These are public PBMC demo files. The group names are labels assigned to try this screen, not experimental conditions, so differences between them mean nothing biological.' }) : null,
       el('div', { class: 'cmp-grid' },
@@ -119,17 +128,17 @@ function render(body, key) {
           return { type: 'bar', name: esc(g), x: ks.map(c => `C${c}`), y: rows.map(r => (r ? r.mean_percent : null)), customdata: ks,
             error_y: { type: 'data', array: rows.map(r => (r && r.sd_percent != null ? r.sd_percent : 0)), visible: true, color: T.fg3, thickness: 1, width: 3 },
             marker: { color: groupColor(T, gi), opacity: 0.85, line: { width: 0 } }, textposition: 'none',
-            text: rows.map((r, j) => r ? `${esc(g)} · cluster ${ks[j]}<br>mean ${pct(r.mean_percent)}, SD ${pct(r.sd_percent)} over ${r.samples} sample${r.samples === 1 ? '' : 's'}${g === ref ? ' (reference)' : `${vsRef(ks[j])}<br>diff ${fmtNum(r.diff_vs_ref)} points, log2FC ${fmtNum(r.log2fc_vs_ref)}`}` : ''),
+            text: rows.map((r, j) => r ? `${esc(g)} · cluster ${ks[j]}<br>${fmtInt(gcells(g, j))} cells in ${plural(r.samples, 'sample')}<br>mean ${pct(r.mean_percent)}, SD ${pct(r.sd_percent)}${g === ref ? ' (reference)' : `${vsRef(ks[j])}<br>diff ${fmtNum(r.diff_vs_ref)} points, log2FC ${fmtNum(r.log2fc_vs_ref)}`}` : ''),
             hovertemplate: '%{text}<extra></extra>' };
         }),
         layout: { barmode: 'group', showlegend: true, legend: { orientation: 'h', y: 1.08, x: 0, font: { size: 11 } }, margin: { l: 10, r: 10, t: 30, b: 40 },
           xaxis: axis(T, 'Cluster', { type: 'category' }), yaxis: axis(T, 'Mean % of sample (±SD)') },
       });
       const gt = el('div', { class: 'tbl-wrap' }, el('table', { class: 'tbl' },
-        el('thead', {}, el('tr', {}, ...['Cluster', 'Group', 'Samples', 'Mean %', 'SD', `Diff vs ${ref}`, `log2FC vs ${ref}`, 'Min %', 'Max %'].map((h, i) => el('th', { class: i > 1 ? 'num' : '', text: h })))),
+        el('thead', {}, el('tr', {}, ...['Cluster', 'Group', 'Cells', 'Samples', 'Mean %', 'SD', `Diff vs ${ref}`, `log2FC vs ${ref}`, 'Min %', 'Max %'].map((h, i) => el('th', { class: i > 1 ? 'num' : '', text: h })))),
         el('tbody', {}, ...sum.map(r => el('tr', { class: 'clickable' + (r.group === ref ? ' ref' : ''), title: `Show cluster ${r.cluster} in the plot`, onclick: () => focusCluster(rid, r.cluster) },
           el('td', {}, el('span', { class: 'sw', style: `background:${col(r.cluster)}` }), `C${r.cluster}`), el('td', { text: r.group }),
-          el('td', { class: 'num', text: fmtInt(r.samples) }), el('td', { class: 'num', text: pct(r.mean_percent) }), el('td', { class: 'num', text: fmtNum(r.sd_percent) }),
+          el('td', { class: 'num', text: fmtInt(gcells(r.group, ks.indexOf(r.cluster))) }), el('td', { class: 'num', text: fmtInt(r.samples) }), el('td', { class: 'num', text: pct(r.mean_percent) }), el('td', { class: 'num', text: fmtNum(r.sd_percent) }),
           el('td', { class: 'num', text: r.group === ref ? 'reference' : fmtNum(r.diff_vs_ref) }), el('td', { class: 'num', text: r.group === ref ? '–' : fmtNum(r.log2fc_vs_ref) }),
           el('td', { class: 'num', text: pct(r.min_percent) }), el('td', { class: 'num', text: pct(r.max_percent) }))))));
       // The pseudocount is half a cell per file, in percentage points, averaged over the files
@@ -147,7 +156,9 @@ function render(body, key) {
     if (!st.markers || !opts.some(o => o[0] === st.markers)) st.markers = opts[opts.length - 1][0];
     const mheat = T => {
       const m = st.markers, chans = C.channels;
-      let z, title, scale = T.seq, zmid;
+      // Each cell's hover ends with the cells behind its means: the group's (both groups' in the
+      // difference view) or the sample's.
+      let z, title, scale = T.seq, zmid, behind;
       const diff = m.startsWith('d:');
       if (diff || m.startsWith('g:')) {
         const g = m.slice(2);
@@ -155,15 +166,18 @@ function render(body, key) {
         z = ks.map(c => chans.map(ch => { const r = look.get(`${c}|${ch}`); return r ? (diff ? r.diff_vs_ref : r.mean) : null; }));
         title = diff ? `${g} − ${C.reference}` : `${g} mean`;
         if (diff) { scale = T.div; zmid = 0; }
+        behind = i => `${fmtInt(gcells(g, i))} cells in ${esc(g)}${diff ? `, ${fmtInt(gcells(C.reference, i))} in ${esc(C.reference)}` : ''}`;
       } else {
         const fno = +m.slice(2);
         z = ks.map(c => { const r = C.cluster_markers.find(x => x.file_number === fno && x.cluster === c); return r ? r.means : chans.map(() => null); });
         title = `F${fno} mean`;
+        const fi = C.files.findIndex(f => f.number === fno);
+        behind = i => `${fmtInt(fi < 0 ? 0 : C.counts[fi][i])} cells`;
       }
       const short = chans.map(ch => ch.split(' (')[0]), units = chanUnits(man, chans.length);
       return {
         data: [{ type: 'heatmap', z, x: short, y: ks.map(c => `C${c}`), colorscale: scale, zmid, xgap: 1, ygap: 1, customdata: z.map((row, i) => row.map(() => ks[i])),
-          text: z.map((row, i) => row.map((v, j) => `Cluster ${ks[i]} · ${chans[j]}<br>${title}: ${fmtNum(v)}${units[j]}`)), hovertemplate: '%{text}<extra></extra>',
+          text: z.map((row, i) => row.map((v, j) => `Cluster ${ks[i]} · ${chans[j]}<br>${title}: ${fmtNum(v)}${units[j]}<br>${behind(i)}`)), hovertemplate: '%{text}<extra></extra>',
           colorbar: { title: { text: title, side: 'right' }, thickness: 10, outlinewidth: 0, tickfont: { size: 9.5, color: T.fg3 } } }],
         layout: { margin: { l: 10, r: 10, t: 8, b: 90 }, xaxis: axis(T, '', { tickangle: -50, type: 'category' }), yaxis: axis(T, 'Cluster', { autorange: 'reversed', type: 'category' }) },
       };

@@ -69,6 +69,11 @@ def post_flow(body: FlowRun, request: Request, ws: WS):
         "pops": body.pops,
         "settings": checked.to_dict(),
         "param_names": sorted(set(checked.to_dict()) | {"pops", "groups", "row_filters"}),
+        # the jobs the server runs at once, for the run to hold its part of the memory share
+        "jobs_at_once": s.settings.workers,
+        # the gate and its uploads in file order, for the run's sources.json (core/run_sources.py)
+        "gate_id": gate["id"],
+        "uploads": list(gate["uploads"]),
     }
     record_settings = {
         "gate_id": body.gate_id,

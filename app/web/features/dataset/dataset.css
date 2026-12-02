@@ -1,0 +1,6 @@
+/* A dataset's tab: its colour channels, each with its stains, folded under the notes. */
+.ds-chans { margin-top: 14px; }
+.ds-chan-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.ds-chan { border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; font-size: 12px; color: var(--fg-3); background: var(--panel); overflow-wrap: anywhere; }
+.ds-chan b { font: 500 11.5px var(--mono); color: var(--fg-2); }
+.ds-chan.warn { border-color: var(--warn); color: var(--warn); }

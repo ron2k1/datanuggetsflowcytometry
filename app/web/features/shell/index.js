@@ -72,7 +72,7 @@ function renderStatus() {
 function buildMainMenu(m) {
   m.append(el('h5', { text: 'Add' }),
     mi('upload', 'Upload files…', { hint: 'FCS', run: () => emit(EV.filesPick) }),
-    mi('start', 'Start and demo data', { run: () => openTab('start') }),
+    mi('start', 'Start', { run: () => openTab('start') }),
     el('hr'), el('h5', { text: 'View' }),
     mi('terminal', S.panelOpen ? 'Hide terminal' : 'Show terminal', { hint: 'Ctrl+J', run: () => emit(EV.panelToggle, {}) }),
     ...[['light', 'Light theme'], ['dark', 'Dark theme']].map(([t, text]) => mi('theme', text, { radio: true, checked: themeNow() === t, run: () => setTheme(t) })),

@@ -14,6 +14,13 @@
   .cp-page > .cp-one { grid-area: one; border-bottom: 0; }
 }
 .cp-page > .doc { grid-column: 1 / -1; }
+/* The parts of slot 'cluster.more' (cells, report), under the one-marker split in the right
+   column; the last row's 1fr takes the extra height, under them. */
+@container (min-width: 960px) {
+  .cp-page:has(> .cp-slot) { grid-template-rows: auto auto auto 1fr; grid-template-areas: "head head" "markers counts" "markers one" "markers slot"; }
+  .cp-page > .cp-slot { grid-area: slot; }
+}
+.cp-page > .cp-slot { border-top: 1px solid var(--line-soft); }
 .cp-tools { display: flex; align-items: center; gap: 8px; flex: none; }
 .cp-tools select { width: auto; height: 28px; font-size: 12.5px; padding: 0 8px; }
 .cp-head { display: flex; align-items: center; gap: 10px; padding: 12px 20px 10px; border-bottom: 1px solid var(--line-soft); position: sticky; top: 0; z-index: 2; background: var(--panel); }

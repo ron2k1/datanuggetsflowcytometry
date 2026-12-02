@@ -103,3 +103,44 @@ def count(kept, specs: Sequence[str]) -> dict:
     from datanuggets_flow.livecells import count_kept
 
     return count_kept(kept, specs)
+
+
+def rows_values(
+    path: Path,
+    n_events: int,
+    pnn: Sequence[str],
+    pns: Sequence[str],
+    rows: np.ndarray,
+    channels: Sequence[str] | None = None,
+) -> tuple[np.ndarray, bool]:
+    """(values, spillover) for one file a run read: the values on channels (by $PnN, in that
+    order; every channel when None) of the events numbered rows (from 0, ascending), read by
+    kept_values as a run reads them (read_fcs, which refuses a file whose event count or channels
+    changed), one row per event in rows' order; and whether the read warned that the file has a compensation matrix the package doesn't apply.
+    That warning is caught here, not logged: the caller tells the user. A refusal is an ApiError
+    wrong_state with the package's text, which names the file by its base name only."""
+    import warnings
+
+    from datanuggets import DataNuggetWarning
+    from datanuggets_flow.exceptions import FlowError
+    from datanuggets_flow.livecells import kept_values
+
+    from dnapp.core.errors import ApiError
+
+    masks = np.zeros((int(n_events), 1), dtype=bool)
+    masks[np.asarray(rows, dtype=np.int64), 0] = True
+    sample = {"number": 1, "path": Path(path), "n_events": int(n_events), "pnn": list(pnn),
+              "pns": list(pns), "masks": masks}  # fmt: skip
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", DataNuggetWarning)
+        try:
+            kept = kept_values([sample], [[1]], list(pnn if channels is None else channels))
+        except FlowError as e:
+            raise ApiError("wrong_state", str(e)) from None
+    spill = False
+    for w in caught:
+        if issubclass(w.category, DataNuggetWarning) and "compensation matrix" in str(w.message):
+            spill = True
+        else:  # any other warning goes on as it would have
+            warnings.warn_explicit(w.message, w.category, w.filename, w.lineno)
+    return kept.files[0].values, spill

@@ -15,6 +15,10 @@
 /** @typedef {{ rid: string, cluster: number }} ClusterFocus  Show cluster `cluster` of run `rid` in its plot. */
 /** @typedef {{ rid: string, cluster: number }} BoxPlots  Open run `rid`'s box plots tab on cluster `cluster`. */
 /** @typedef {{ error: Error }} BootFailed  /config or /workspace did not load. */
+/** @typedef {{ id: string }} JobCancel  Cancel job `id` through the jobs poll, which records the answer. */
+/** @typedef {{ rid: string, cluster?: number, file?: number, nugget0?: number, event0?: number }} CellRows
+ *  Open run `rid`'s cells table on cluster `cluster`, or on nugget `nugget0` (from 0) of file `file`;
+ *  with `event0` (from 0), at the page holding that event of file `file`, its row marked. */
 
 export const EV = Object.freeze({
   /** Redraw everything from the store: explorer, tabs, editor, terminal, status. No payload. */
@@ -43,8 +47,12 @@ export const EV = Object.freeze({
   jobStarted: 'job:started',
   /** payload JobsChange */
   jobsChange: 'jobs:change',
+  /** payload JobCancel */
+  jobCancel: 'job:cancel',
   /** payload ClusterFocus */
   clusterFocus: 'cluster:focus',
   /** payload BoxPlots */
   boxPlots: 'cluster:box-plots',
+  /** payload CellRows */
+  cellRows: 'cells:rows',
 });

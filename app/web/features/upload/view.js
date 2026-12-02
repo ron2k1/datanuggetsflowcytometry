@@ -3,7 +3,7 @@
 import { el, docHead } from '../../shared/dom.js';
 import { fmtBytes, fmtInt, fmtNum, plural } from '../../shared/format.js';
 import { isTime } from '../../shared/channels.js';
-import { largest, stainText } from '../../shared/datasets.js';
+import { largest, diffNote, stainNote } from '../../shared/datasets.js';
 import { api } from '../../shared/api/index.js';
 import { S, uploadById, idOf, datasets, datasetOf } from '../../shared/store.js';
 import { registerView, slotParts } from '../../shared/views.js';
@@ -15,8 +15,8 @@ function datasetLines(u) {
   if (!d) return [];
   return [
     el('div', { class: 'ds-line' }, 'Dataset: ', el('b', { text: d.name }), ` · ${plural(d.files.length, 'file')} · ${plural(d.channels.length, 'colour channel')}`),
-    d.diff ? el('div', { class: 'note ds-note', text: `Compared with ${largest(datasets()).name}, the dataset with the most files, it ${d.diff}.` }) : null,
-    d.stains.length ? el('div', { class: 'note warn ds-note', text: `Stains differ between this dataset's files: ${stainText(d.stains)}. One stain can be spelled two ways; check these name the same markers.` }) : null,
+    d.diff ? el('div', { class: 'note ds-note', text: diffNote(d, largest(datasets())) }) : null,
+    d.stains.length ? el('div', { class: 'note warn ds-note', text: stainNote(d) }) : null,
   ];
 }
 

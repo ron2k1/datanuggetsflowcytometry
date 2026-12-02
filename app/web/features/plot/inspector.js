@@ -1,10 +1,12 @@
 // The plot inspector: points (nuggets or cells), view, axes, the cluster legend, display and the
 // run summary. Every control calls ctx.change(mutator, message, opts); the view redraws.
 // The cluster legend is whatever part is registered for slot 'plot.legend': render(M, st,
-// onChange(msg, typing), onHover(cluster)) -> { tools, acts, list, sum, focusSearch }.
+// onChange(msg, typing), onHover(cluster)) -> { tools, acts, list, sum, cap, focusSearch }; cap
+// goes in the section's heading.
 import { el, seg } from '../../shared/dom.js';
 import { svg, THUMB } from '../../shared/icons.js';
-import { fmtInt } from '../../shared/format.js';
+import { fmtInt, plural } from '../../shared/format.js';
+import { NBSP } from '../../shared/cells.js';
 import { transformText } from '../../shared/cofactor.js';
 import { clusteringOf, methodText, centersText } from '../../shared/clustering.js';
 import { FILE_COLORS, OTHERS, POINT_SCALE } from '../../shared/config.js';
@@ -46,9 +48,12 @@ export function inspector(ctx) {
   const secs = [];
   const cellsOk = !(man.settings && man.settings.cells_per_file === 0);
 
+  // The sampled cells' button names them beside the run's exact cells: 'Sampled cells (8,000 of
+  // 107,581)'. The brackets hold no breaking space, so where the button wraps (plot.css
+  // .seg.points) it wraps before them.
   secs.push(el('div', { class: 'sec inline' }, el('h4', { text: 'Points' }),
-    seg('Points', [['nuggets', `Nuggets (${fmtInt(P.nuggets.n)})`], ['cells', ctx.cells ? `Cells (${fmtInt(ctx.cells.n)})` : 'Cells', !cellsOk, cellsOk ? 'Sampled events, each in its cluster colour' : 'This run sampled no cells']],
-      M.src, v => ctx.setSrc(v), 'seg full')));
+    seg('Points', [['nuggets', `Nuggets (${fmtInt(P.nuggets.n)})`], ['cells', ctx.cells ? `Sampled cells (${fmtInt(ctx.cells.n)}${NBSP}of${NBSP}${fmtInt(M.cellTotals.total)})` : 'Sampled cells', !cellsOk, cellsOk ? 'A sample of each file’s cells, each in its cluster colour; the cell counts stay exact' : 'This run sampled no cells']],
+      M.src, v => ctx.setSrc(v), 'seg full points')));
 
   secs.push(el('div', { class: 'sec' }, el('h4', { text: 'View' }),
     el('div', { class: 'views', role: 'group', 'aria-label': 'View' }, ...VIEWS.map(([v, label, title]) => {
@@ -98,7 +103,7 @@ export function inspector(ctx) {
 
   for (const part of slotParts('plot.legend')) {
     const lg = part.render(M, st, ctx.legendChange, ctx.hover);
-    secs.push(el('div', { class: 'sec grow' }, el('h4', {}, `Clusters (${M.colors.size})`), lg.tools, lg.acts, lg.list, lg.sum));
+    secs.push(el('div', { class: 'sec grow' }, el('h4', {}, `Clusters (${M.colors.size})`, lg.cap), lg.tools, lg.acts, lg.list, lg.sum));
   }
 
   const disp = el('div', { class: 'sec' }, el('h4', { text: 'Display' }));
@@ -131,7 +136,7 @@ const KEY_MAX_PX = 48;
 function sizeKey(M, st) {
   return weightKey(M, st, st.view).map(k => {
     const px = Math.min(k.size, KEY_MAX_PX);
-    return el('span', { class: 'sk', title: `Weight ${fmtInt(k.w)}: ${k.size.toFixed(1)} px across` },
+    return el('span', { class: 'sk', title: `A nugget of ${plural(k.w, 'cell')}: ${k.size.toFixed(1)} px across` },
       el('span', { class: 'sk-dot', style: `width:${px}px;height:${px}px` }), el('span', { class: 'sk-w', text: fmtInt(k.w) }));
   });
 }
@@ -188,7 +193,7 @@ function tsneNote(ctx) {
 }
 
 function runSection(ctx) {
-  const { P, man, S0 } = ctx;
+  const { M, P, man, S0 } = ctx;
   const s = man.settings || {};
   // The run's transform list ends with its Scale stage, {name: 'scale'}, when it had one.
   const steps = P.transform || [], scaled = steps.some(t => t.name === 'scale');
@@ -198,9 +203,9 @@ function runSection(ctx) {
   // Settings that name no clustering are a run from before the app sent it: the tree on means.
   const c = clusteringOf(s);
   const kv = [
-    ['Run', man.id], ['Clusters', `K=${P.k}`],
+    ['Run', man.id], ['Clusters', `k = ${P.k}`],
     ['Clustering', methodText(c.method)], ['Nugget centers', centersText(c.center_method)],
-    ['Nuggets', fmtInt(P.nuggets.n)], ctx.cells ? ['Cells sampled', fmtInt(ctx.cells.n)] : null, ['Transform', tf],
+    ['Cells', fmtInt(M.cellTotals.total)], ['Nuggets', fmtInt(P.nuggets.n)], ctx.cells ? ['Sampled cells', fmtInt(ctx.cells.n)] : null, ['Transform', tf],
     ['Scale', scaled ? 'mean 0, SD 1, pooled over the files' : 'none'],
     s.seed != null ? ['Seed', String(s.seed)] : null,
     P.groups ? ['Groups', P.groups.join(', ')] : null,

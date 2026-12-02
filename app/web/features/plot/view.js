@@ -4,14 +4,14 @@
 // canvas, opens a cluster's box plots in their own tab (EV.boxPlots).
 import { el, docHead } from '../../shared/dom.js';
 import { svg } from '../../shared/icons.js';
-import { fmtInt } from '../../shared/format.js';
+import { fmtInt, plural } from '../../shared/format.js';
 import { plotUnits } from '../../shared/cofactor.js';
 import { POINT_SCALE, TWEEN_MS, CLICK_SLOP, HISTORY } from '../../shared/config.js';
 import { EV } from '../../shared/events.js';
 import { S, emit, subscribe, idOf, activity, getPlot, getCells, getManifest } from '../../shared/store.js';
 import { registerView } from '../../shared/views.js';
 import { makeModel, presetAxes } from './model.js';
-import { figure, drawnKeys } from './figure.js';
+import { figure, drawnKeys, countText } from './figure.js';
 import { zoomGrow, grow3 } from './sizes.js';
 import { newHist, is3, viewOf, flush, backView, fitView, setBox, setDrag3d, wire, zoomView3 } from './history.js';
 import { fitBox, boxZoom, wheelFactor, middle, AXES3 } from './zoom3.js';
@@ -67,6 +67,9 @@ function render(body, key, host) {
 
   let P = null, man = null, cells = null, M = null, dead = false, drawnView = null, parts = null;
   let busy = false, pending = null, tweenRaf = 0, zoomRaf = 0, ro = null;
+  // R2.2: resizes in flight, and the cursor's place when the last one moved the points under
+  // it (stale): no hover is taken or shown until the cursor really moves.
+  let sizing = 0, stale = null, cursor = null;
   const models = {};
   // makeModel falls back to the nuggets while the cells are not loaded, so a model is kept only
   // under its own source: a nuggets model cached as 'cells' would index cell rows by nugget.
@@ -123,6 +126,7 @@ function render(body, key, host) {
       wire(plotDiv, st, sync);
       plotDiv.on('plotly_relayout', zoomed);
       plotDiv.on('plotly_click', pointClick);
+      plotDiv.on('plotly_beforehover', () => !sizing && !stale);
       plotDiv.on('plotly_hover', pointHover);
       plotDiv.on('plotly_unhover', () => { near3 = null; });
     } else {
@@ -214,11 +218,11 @@ function render(body, key, host) {
       if (v === st.src) return;
       const to = () => { st.src = v; M = model(); if (then) then(M); fixAxes(M, st); };
       if (v === 'cells' && !cells) {
-        getCells(rid).then(c => { cells = c; if (!dead) change(to, `Cells: ${fmtInt(c.n)} sampled`); },
+        getCells(rid).then(c => { cells = c; if (!dead) change(to, `Sampled cells: ${fmtInt(c.n)} of ${fmtInt(M.cellTotals.total)}`); },
           e => activity(`Cells for ${rid}: ${e.message}`));
         return;
       }
-      change(to, v === 'cells' ? 'Cells' : 'Nuggets');
+      change(to, v === 'cells' ? 'Sampled cells' : 'Nuggets');
     },
     open: k => emit(EV.openTab, { key: k }),
   };
@@ -234,9 +238,7 @@ function render(body, key, host) {
     if (keepSearchFocus) { const s = insp.querySelector('input[type="search"]'); if (s) { s.focus({ preventScroll: true }); s.setSelectionRange(s.value.length, s.value.length); } }
   }
   function renderHead() {
-    // The points of the clusters drawn, as the legend counts them (before the first draw there are
-    // no parts, so the count is every point).
-    const inView = parts ? parts.on.length + parts.dim.length : M.n, what = M.src === 'cells' ? 'cells' : 'nuggets';
+    // The cells of the clusters drawn, exact in both views, as the legend's summary counts them.
     const keys = drawnKeys(M, st), kinds = new Set(keys.map(k => k[0]));
     const vs = keys.filter(k => k[0] === 'v').map(k => +k.slice(1));
     // The centers are in the run's Transform stage's units, cofactors per channel.
@@ -244,7 +246,7 @@ function render(body, key, host) {
       : kinds.has('t') ? 't-SNE of the nuggets' : kinds.has('u') ? '3-D t-SNE of the nuggets' : 'weighted PCA scores';
     head.replaceChildren(
       el('div', { class: 'plot-title' }, man.title, el('small', { text: `${M.src === 'cells' ? 'sampled cells' : 'nugget centers'}, ${scale}` })),
-      el('div', { class: 'plot-count', text: `${fmtInt(inView)} of ${fmtInt(M.n)} ${what} in view · K=${P.k}` }));
+      el('div', { class: 'plot-count', text: countText(M, st, P.k) }));
     host.refreshStatus();
   }
 
@@ -280,7 +282,8 @@ function render(body, key, host) {
     view.classList.toggle('has-point', !!key);
     if (!key) { side.replaceChildren(); return; }
     const i = st.point.i;
-    side.replaceChildren(pointCard(P, M, i, { drawn, color: M.colors.get(M.cluster[i]), onClose: closePoint, onBoxPlots: boxPlots }));
+    side.replaceChildren(pointCard(P, M, i, { drawn, color: M.colors.get(M.cluster[i]), onClose: closePoint, onBoxPlots: boxPlots,
+      onCells: (file, nugget0, event0) => emit(EV.cellRows, { rid, file, nugget0, event0 }) }));
   }
   function showPoint(i) {
     st.point = { src: M.src, i };
@@ -316,7 +319,18 @@ function render(body, key, host) {
     if (i == null) return;
     if (is3(st.view)) near3 = i; else showPoint(i);
   }
-  function pointHover(ev) { if (is3(st.view)) near3 = pointAt(ev); }
+  function pointHover(ev) { if (is3(st.view) && !sizing && !stale) near3 = pointAt(ev); }
+  // A real move of the cursor (not the event a browser sends when the page moves under a still
+  // one) ends a resize's hold on the hover: from here the label names the point under it.
+  plotDiv.addEventListener('pointermove', e => {
+    const at = [e.clientX, e.clientY];
+    // While the redraw is pending, or at the place the hold began, the hold stays (and follows
+    // the cursor, so the browser's move after the redraw, at that same place, keeps it).
+    if (stale && (sizing || (stale.at && at[0] === stale.at[0] && at[1] === stale.at[1]))) stale.at = at;
+    else if (stale) { stale = null; plotDiv.classList.remove('pv-stale'); }
+    cursor = at;
+  }, true);
+  plotDiv.addEventListener('pointerleave', () => { cursor = null; }, true);
   plotDiv.addEventListener('pointerdown', e => { down3 = e.button === 0 ? [e.clientX, e.clientY] : null; }, true);
   plotDiv.addEventListener('pointerup', e => {
     if (!is3(st.view) || near3 == null || !down3) return;
@@ -395,12 +409,24 @@ function render(body, key, host) {
       if (st.boxArmed) { setBox(plotDiv, st, false, sync); return true; }
       return closePoint();
     } });
-    host.setStatus(() => `${M.src === 'cells' ? 'Cells' : 'Nuggets'} ${fmtInt(M.n)} · ${st.view.toUpperCase()} · ${drawnKeys(M, st).map(k => M.label(k, st.units, true)).join(' / ')}`);
+    host.setStatus(() => `${fmtInt(M.cellTotals.total)} cells · ${M.src === 'cells' ? `${fmtInt(M.n)} sampled` : plural(M.n, 'nugget')} · ${st.view.toUpperCase()} · ${drawnKeys(M, st).map(k => M.label(k, st.units, true)).join(' / ')}`);
     renderHead(); renderInspector(); renderFoot(); renderPoint(); sync();
     requestAnimationFrame(() => {
       if (dead || !canvas.isConnected) return;
       schedule();
-      ro = new ResizeObserver(() => { if (window.Plotly && plotDiv._fullLayout) window.Plotly.Plots.resize(plotDiv); });
+      // A resize moves the points under a still cursor, and Plotly keeps the label it drew for
+      // the point that was there (3D draws it again from the old cursor place): clear it now
+      // and once the debounced redraw lands, and show none until the cursor moves.
+      ro = new ResizeObserver(() => {
+        if (!window.Plotly || !plotDiv._fullLayout) return;
+        const n = ++sizing;
+        near3 = null;
+        stale = { at: cursor };
+        plotDiv.classList.add('pv-stale');
+        window.Plotly.Fx.unhover(plotDiv);
+        const done = () => { if (n !== sizing) return; sizing = 0; if (plotDiv._fullLayout) window.Plotly.Fx.unhover(plotDiv); };
+        Promise.resolve(window.Plotly.Plots.resize(plotDiv)).then(done, done);  // rejects for a hidden plot
+      });
       ro.observe(canvas);
     });
   }, e => {

@@ -1,0 +1,38 @@
+/* Cells of a nugget or a cluster (features/cell-rows): the cells table's tab, and its part in
+   the box plots page's slot. */
+.cr-more .note { margin-top: 6px; }
+
+.cr-doc { display: flex; flex-direction: column; min-width: 0; }
+.cr-dist { margin: -6px 0 10px; max-width: 900px; }
+.cr-meta { display: flex; flex-direction: column; gap: 2px; margin-bottom: 10px; font-size: 12px; color: var(--fg-2); }
+.cr-file { overflow-wrap: anywhere; }
+.cr-fname { color: var(--fg); font-weight: 500; }
+.cr-comp { margin-top: 2px; }
+.cr-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 8px; }
+.cr-controls select { width: auto; max-width: 100%; height: 26px; padding: 0 6px; font-size: 12px; }
+.cr-pager { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.cr-range { font-size: 12px; color: var(--fg-2); font-variant-numeric: tabular-nums; margin-right: 4px; }
+.cr-status { font-size: 12px; color: var(--fg-3); min-height: 18px; }
+.cr-status:empty { min-height: 0; }
+.cr-error .cr-retry { margin-top: 8px; }
+
+/* The table scrolls inside its frame both ways, so the page itself never scrolls sideways; the
+   head rows and the File column stay in view. */
+.cr-scroll { max-width: 100%; max-height: 70vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.cr-table { border-collapse: separate; border-spacing: 0; font-size: 12px; min-width: 100%; }
+.cr-table th, .cr-table td { padding: 4px 10px; border-bottom: 1px solid var(--line-soft); white-space: nowrap; text-align: left; }
+.cr-table thead th { position: sticky; background: var(--panel); font-weight: 500; color: var(--fg-2); z-index: 2; }
+.cr-table thead tr.cr-groups th { top: 0; height: 24px; box-sizing: border-box; font-size: 11px; color: var(--fg-3); border-bottom-color: var(--line-soft); }
+.cr-table thead tr:not(.cr-groups) th { top: 24px; border-bottom-color: var(--line); }
+.cr-table thead th.cr-fcs, .cr-table thead th.cr-arc { border-left: 1px solid var(--line-soft); }
+.cr-table thead tr:not(.cr-groups) th:first-child, .cr-table tbody th.cr-name { position: sticky; left: 0; z-index: 3; background: var(--panel); }
+.cr-table tbody th.cr-name { z-index: 1; font-weight: 400; color: var(--fg); background: var(--bg); }
+.cr-table .num { text-align: right; font-family: var(--mono); font-size: 11.5px; font-variant-numeric: tabular-nums; font-variant-ligatures: none; }
+.cr-table thead th.num { text-align: right; font-family: inherit; font-size: 12px; }
+.cr-table tbody tr:hover td, .cr-table tbody tr:hover th { background: var(--hover); }
+.cr-table tbody tr.cr-at td, .cr-table tbody tr.cr-at th { background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
+.cr-sort { padding: 0; font: inherit; color: inherit; text-align: inherit; white-space: nowrap; }
+.cr-sort:hover { color: var(--fg); }
+.cr-sort .s { color: var(--accent); margin-left: 4px; }
+.cr-tag { display: inline-block; margin-left: 6px; padding: 0 4px; border: 1px solid currentColor; border-radius: 3px; font-family: var(--sans); font-size: 10px; line-height: 13px; color: var(--accent); }
+.cr-notes { max-width: 900px; }

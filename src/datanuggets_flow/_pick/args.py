@@ -172,8 +172,10 @@ def _parser() -> argparse.ArgumentParser:
         type=int,
         dest="n_jobs",
         metavar="JOBS",
-        help="cores create_dn and weighted k-means use, -1 for every one; the results are the "
-        f"same for any (default: {cluster.n_jobs})",
+        help="cores the run uses, -1 for every one: up to this many files are read and made "
+        "into nuggets at once, the cores shared between them and their create_dn, and weighted "
+        "k-means uses them all; the results and output are the same for any "
+        f"(default: {cluster.n_jobs})",
     )
     channels = p.add_mutually_exclusive_group()
     channels.add_argument(

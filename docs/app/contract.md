@@ -22,7 +22,7 @@ app/server/dnapp/           FastAPI backend: config.py (every cap/env/default), 
                             workspace.py, uploads.py, jobs.py, worker.py, views.py, limits.py
 app/tests/                  server tests (pytest, httpx TestClient)
 app/web/                    index.html, css/, js/ (ES modules), vendor/, fixtures/, tools/
-app/demo/                   manifest.json, data/ (fetched at build, never committed)
+app/demo/                   manifest.json, data/ (fetched for development and CI, never committed, not in the image)
 app/scripts/                fetch_demos.py, smoke.py
 ```
 
@@ -217,7 +217,7 @@ cells_per_file: int = FLOW_CELLS_PER_FILE  # 2000, in _defaults; 0 = no cells.cs
 | `pca_center.csv` | `channel,label,center[,scale]` | center in the Transform stage's units; `scale`, each channel's pooled SD, only when the Scale stage ran, so a row x scores ((x - center) / scale) @ loadings |
 | `tsne.csv` | `file_number,nugget0,tsne1,tsne2` | only when tsne on; same array as clusters_tsne.png |
 | `tsne3d.csv` | `file_number,nugget0,tsne1,tsne2,tsne3` | only when tsne on, 3+ channels and 3+ nuggets; `tsne_3d` of the same nuggets, same rows as tsne.csv; no figure |
-| `cells.csv` | `file_number,event0,nugget0,cluster,PC1..PCm,<label 1>..<label p>` | m = min(5, p); per kept file min(cells_per_file, kept cells) uniform without replacement by `default_rng([seed, file_number])`, sorted by event0; values in the Transform stage's units; PCs by `project` on the run's view, of the values scaled as the nuggets were |
+| `cells.csv` | `file_number,event0,nugget0,cluster,PC1..PCm,<label 1>..<label p>` | m = min(5, p); per kept file min(cells_per_file, kept cells) uniform without replacement by `default_rng([seed, file_number])`, sorted by event0; values in the Transform stage's units; PCs by `project` on the run's view, of the values scaled as the nuggets were; event0 and nugget0 count from 0 |
 | `groups.csv` | `file_number,file,group,kept` | only with groups; every gated file; kept is true/false |
 | `group_summary.csv` | `group,cluster,samples,mean_percent,sd_percent,min_percent,max_percent,reference,diff_vs_ref,log2fc_vs_ref,log2fc_pseudocount` | only with groups. Rows: every group of the gated files in first-appearance order x cluster 1..k (a group with no kept file has samples 0 and empty stats). samples = kept files in the group; percent per file from cluster_summary.csv (a 0 counts); sd ddof=1, empty when samples < 2; diff = mean - reference mean; log2fc = log2((mean + pc) / (ref mean + pc)) with pc = log2fc_pseudocount, half a cell per file: the mean over the run's kept files f of 50 / N_f percentage points, N_f = the cells of f that its cluster percents are computed from (D2, 2026-10-28; same value on every row); the reference group's own diff and log2fc are 0. Descriptive only: no significance test, and no basis in the paper or the R code (a phase-2 design choice). Runs from before D2 have no log2fc_pseudocount column and used pc = 0.5 |
 | `group_markers.csv` | `group,cluster,channel,label,samples,mean,reference,diff_vs_ref` | only with groups. samples = files in the group with cells > 0 in the cluster; mean = unweighted mean of those files' cluster_markers means; empty when samples = 0; diff empty when either side is empty |
@@ -247,9 +247,16 @@ cells_per_file: int = FLOW_CELLS_PER_FILE  # 2000, in _defaults; 0 = no cells.cs
   cofactor sends none. While the Scale stage pools its stats it sends a `"scale"` event per file
   read, with `file` set, an empty message and data `{"cells": n}`; the worker moves the bar from
   `FLOW_STEPS["transform"]` to `FLOW_STEPS["scale"]` on them and checks for a cancel, and logs
-  nothing. The stage's own `"scale"` event (`file` None) follows. The events come in the order
-  channels per file, select, cofactor per file, transform, scale per file, scale, nuggets per
-  file, cluster, tsne (2-D, then 3-D, only with tsne on), figures.
+  nothing. The stage's own `"scale"` event (`file` None) follows. The nuggets pass then sends a
+  `"nuggets"` event with `file` None, an empty message and data `{"files", "at_once", "n_jobs"}`
+  before any file is read; the worker sets the bar to `FLOW_STEPS["nuggets_from"]` with the
+  progress message `Nuggets: w files at once` (`Nuggets: one file at a time` for one), and logs
+  `Nuggets: w of n files at once, j jobs each` (or the one-file line), so the job page and its
+  log show the files running while no file's own event has come yet. Each file's `"nuggets"`
+  event then moves the bar to `FLOW_STEPS["nuggets_to"]` with `Nuggets for file i of n` and logs
+  its line. The events come in the order channels per file, select, cofactor per file,
+  transform, scale per file, scale, nuggets (the pass, then per file), cluster, tsne (2-D, then
+  3-D, only with tsne on), figures.
   `state.write_run(..., scaling=result.pool.scaling, cofactor=result.cofactor, pool=result.pool)`
   records them in run.json as `transform` and `standardize`, and the Cluster stage as
   `clustering` (below) (`{"mean", "sd", "ddof": 0, "cells", "skew"}` or
@@ -362,11 +369,12 @@ Absolute paths never leave the server: every message and record is scrubbed to f
   whose jobs are not running.
 - Layout: `<workspace>/meta.json` (the workspace folder is `DATA_DIR/ws/local` or
   `DATA_DIR/trial/<ws>`), `uploads/<uid>/<safe name>`, `gates/<gid>/` (gate folder),
-  `runs/<rid>/` (run folder), `jobs/<jid>.json`, `jobs/<jid>.log`. Ids are per-workspace counters:
-  `u1`, `g1`, `r1`, `j1`, `d1`. Safe names keep `[A-Za-z0-9._-]`, at most 100 chars, no leading
+  `runs/<rid>/` (run folder), `reports/<pid>/` (report folder, 3.8), `jobs/<jid>.json`,
+  `jobs/<jid>.log`. Ids are per-workspace counters: `u1`, `g1`, `r1`, `j1`, `d1`, `p1`. Safe names keep `[A-Za-z0-9._-]`, at most 100 chars, no leading
   `.` or `-`, de-duplicated with `-2`, `-3`.
 - `meta.json` holds the records of the uploads, gates, runs, live-cells sets
-  ([contract-livecells.md](contract-livecells.md)) and dataset names, and the id counters. A
+  ([contract-livecells.md](contract-livecells.md)), dataset names and reports (3.8), and the id
+  counters. A
   dataset name is kind `datasets`, record `{id, channels, name}`, with no folder. A `meta.json`
   from before a kind was added reads that kind as empty.
 
@@ -374,10 +382,10 @@ Absolute paths never leave the server: every message and record is scrubbed to f
 ```json
 {"mode": "trial", "created": "...", "idle_expires_at": "...|null", "expires_at": "...|null",
  "uploads": [Upload], "gates": [Gate], "runs": [RunSummary], "jobs": [Job],
- "datasets": [Dataset]}
+ "datasets": [Dataset], "reports": [Report]}
 ```
-`Dataset` is in 3.3. `DELETE /workspace` -> 204: deletes every upload, gate, run, job and dataset
-name (refuses 409 while a job runs).
+`Dataset` is in 3.3 and `Report` in 3.8, oldest first. `DELETE /workspace` -> 204: deletes every
+upload, gate, run, report, job and dataset name (refuses 409 while a job runs).
 
 ### 3.2 Health and config
 
@@ -390,7 +398,7 @@ name (refuses 409 while a job runs).
  "ttl": {"idle_s": 21600, "max_s": 86400} | null,
  "defaults": {"gate": {GateSettings().to_dict()}, "cluster": {ClusterSettings().to_dict() minus n_jobs},
               "cofactor_auto": {"rule": "per_channel", "floor": 150.0, "min_negative_fraction": 0.01}},
- "limits": {"k_max": 100},
+ "limits": {"k_max": 100, "report_comparisons_max": 24},
  "docker_command": "docker run --rm -p 127.0.0.1:8000:8000 -v datanuggets-data:/data ghcr.io/ron2k1/datanuggets-flow:<package_version>",
  "build_command": "docker build -t datanuggets-flow https://github.com/ron2k1/datanuggetsflowcytometry.git#v<package_version>",
  "build_run_command": "docker run --rm -p 127.0.0.1:8000:8000 -v datanuggets-data:/data datanuggets-flow",
@@ -400,7 +408,9 @@ The three commands name the running `package_version`: the published image of th
 a build of that version's release tag with the command that runs it. `DN_DOCKER_COMMAND`
 replaces `docker_command` only. The image name and the repository are `IMAGE` and `SOURCE_REPO`
 in `app/server/dnapp/core/config.py`. Local `storage_note` is `"Files stay on this computer."`. `Caps` mirrors section 4's trial caps
-(same key names, lower case). `defaults.cluster` has `"method": "wkmeans"`,
+(same key names, lower case). `limits` holds the caps that apply in both modes, with this
+server's value: `k_max`, and `report_comparisons_max`, the comparisons one report takes (24 in
+trial mode; the k cap, 100, in local mode, so "each cluster vs the rest" fits any run). `defaults.cluster` has `"method": "wkmeans"`,
 `"center_method": "original"`, `"draws": "r"`, `"num_init": 10` and `"max_iter": 100`; the page
 starts its Clustering and Nugget centers selects on the first two and never sends the other
 three. `defaults.cluster.cofactor` is `"auto"`; `defaults.cofactor_auto`
@@ -533,7 +543,8 @@ cofactors used and how they were chosen are in `record.transform`.
 `invalid_setting` with param `standardize`; left out it takes `GET /config`'s
 `defaults.cluster.standardize`, true. The worker runs
 `state.load_gates` -> `state.check_new` -> `state.begin` -> copy the gate PNGs ->
-`pipeline.cluster_stage` -> `state.write_run` -> `state.finish`. `n_jobs` is server-set.
+`pipeline.cluster_stage` (with `check=` the job's cancel check) -> `state.write_run` -> `state.finish`.
+`n_jobs` is server-set.
 Before a job is queued, the done gate's uploads are compared as `POST /flow/gates` compares them,
 since a gate made before that check, which a local workspace keeps, can mix datasets: such a gate
 is 422 `invalid_setting`, param `gate_id`, "`<b>` has different colour channels from `<a>` (it
@@ -551,7 +562,9 @@ Job:
 `progress` in [0, 1], never decreasing, 1.0 only when done. `log_tail` = last 50 log lines
 (scrubbed). `GET /jobs` -> `{"jobs": [Job]}`; `GET /jobs/{jid}` -> Job;
 `POST /jobs/{jid}/cancel` -> 202 Job (queued: removed at once; running: cooperative, the worker
-checks `jobs/<jid>.cancel` at every StageEvent/step and stops, its partial outputs deleted).
+checks `jobs/<jid>.cancel` at every StageEvent/step, before each file a pass over the files
+starts and, with files at once, every 0.25 s while the pass waits for one, and stops once the
+files running finish, its partial outputs deleted).
 A running job whose worker reaches its end before the next check ends as the worker left it, a
 done one with its outputs, although its cancel answered 202 with status `running`.
 A job that has already ended (done, failed or cancelled) is left as it is: 200 Job, its record
@@ -578,7 +591,8 @@ the plot's inspector shows the clustering and the nugget centers from `settings`
 `settings` name no `method` was made before the app sent it and clustered with the hierarchical
 tree on mean centers; the page reads it so (`shared/clustering.js` `clusteringOf`), and "Use
 rX's choice" copies those two choices into the cluster form with the run's populations.
-`DELETE /runs/{rid}` -> 204 (409 while running).
+`DELETE /runs/{rid}` -> 204 (409 while running, and while one of its reports is queued or being
+made, with the report's words from 3.8); its reports go with it.
 
 A local workspace from before the flow-only amendment (section 9) can still hold CSV uploads,
 general runs and general jobs. `GET /workspace`, `/uploads`, `/runs` and `/jobs` still list them,
@@ -605,12 +619,14 @@ API cluster numbers are always from 1.
  "pca": {"components": ["PC1", ...], "scores": [[float]], "variance": [float],
          "loadings": [[float]], "center": [float], "scale": [float] | null} | null,
  "tsne": {"d2": [[float, float]], "d3": [[float, float, float]] | null} | null,
- "files": [{"number": 1, "name": "190.fcs", "group": str|null}],
+ "files": [{"number": 1, "name": "190.fcs", "group": str|null, "events": int|null}],
  "groups": [str] | null,
  "warnings": [str]}
 ```
 Nuggets in use only (weight > 0), in pooled file order; `weight` is the nugget's count of cells,
-exact. `method` is always null: it named a
+exact. A file's `events` is its event count from the run's `sources.json` (3.9), or from its gate
+while the gate stands for a run made before runs wrote one, and null when neither can be read;
+the point card shows it (`(of 71,106 events)`). `method` is always null: it named a
 general run's clustering, and stays so the key set is unchanged. `columns` = the CSV column
 labels (`"CD38 (FJComp-APC-Cy5.5-A)"`); `short_columns` = text before `" ("`. `pca.scores`
 n x q and `loadings` p x q with q = min(5, p); `variance` is the ratio (0..1) of those q.
@@ -684,13 +700,19 @@ cluster_summary.csv. `means` follow `channels` (labels). `group_markers.channel`
 manifest's `files` (404 otherwise; no path separators). CSV cells starting with `= + - @ \t \r`
 are prefixed with `'` on the way out, except a cell that reads as a float, finite or not (`-1.5`,
 `-inf`, `-Infinity`, `-nan` keep their text; `-1+1` and `=cmd` are prefixed).
-`GET /runs/{rid}/download.zip` -> every manifest file.
+`GET /runs/{rid}/download.zip` -> every manifest file. A flow run made from this release on has
+`sources.json` among them, its record of the files it read (3.9). In nuggets_N.csv, events_N.csv
+and cells.csv, event0 and nugget0 count from 0; the app's FCS event and Nugget numbers count from
+1 (event0 + 1, nugget0 + 1); cluster and file_number count from 1. The Files tab says so beside
+each.
 
 `GET /demos` -> `{"demos": [{"id", "title", "kind", "files": [{"name", "bytes"}], "license",
 "license_url", "source_url", "attribution", "rows", "description", "available": bool}]}` from
-`app/demo/manifest.json` (`available` false when a file is missing on disk). The demo card shows
-the license, linked to `license_url` when there is one, the source link and the `attribution`
-text as the manifest has them.
+`manifest.json` in `DN_DEMO_DIR` (`available` false when a file is missing on disk), and
+`{"demos": []}` when there is no manifest. The image ships no datasets, so there it is always
+`{"demos": []}`. The page lists only FCS demos whose `available` is true, and with none it shows
+no demo section. The demo card shows the license, linked to `license_url` when there is one, the
+source link and the `attribution` text as the manifest has them.
 `POST /demos/{id}/load` -> 201 `{"uploads": [Upload]}` (copies into the workspace; demo bytes do
 not count against the trial upload cap; `Upload.demo` = demo id).
 
@@ -709,6 +731,148 @@ the list answers any name in either mode. Names compare in lower case, ports are
 IPv6 address keeps its brackets (`[::1]:8000` is `[::1]`). An entry that is not a host name stops
 the server at start.
 
+### 3.8 Reports
+
+A report is a PDF of a done flow run's box plots, made by a job of kind `"report"`; the page,
+the PDF and how its numbers are made are in [report.md](report.md).
+
+`POST /runs/{rid}/reports` -> 202 `{"job": Job, "report": Report}`, with the body
+```json
+{"title": "Spleen, day 3", "comparisons": [{"a": [3, 1], "b": [6]}, {"a": [5], "b": "rest"}]}
+```
+`title` is optional; `a` is one or more cluster numbers and `b` is one or more, or `"rest"`
+(every cluster of the run not in `a`). Unknown keys, a cluster that is not an integer (`true`
+and `2.0` are not), more clusters on a side than `k_max` or more comparisons than the largest
+comparisons cap are 422 `invalid_setting` before any check below, with `param` the first field
+of the body the fault is under (`comparisons`, `title`, or the unknown key).
+The run must be done (409 `wrong_state`, "Run r2 is not done.") and of kind `flow`. Then each
+refusal is 422 `invalid_setting`, param `comparisons` unless stated, and no job is queued:
+
+| Fault | Message |
+|---|---|
+| title over 120 characters, counted before the strip (param `title`) | `The title has 121 characters; at most 120.` |
+| a line break, control, format mark, private-use or unassigned character, or lone surrogate in the title (param `title`) | `The title can hold letters, numbers, spaces and punctuation only.` |
+| no comparison | `Add at least one comparison.` |
+| more than `report_comparisons_max` | `comparisons is 25; this server allows at most 24.` |
+| an empty side | `Comparison 2: choose at least one cluster for A.` (or B) |
+| a cluster twice on one side | `Comparison 2: A names a cluster twice.` |
+| a cluster the run lacks | `Comparison 2: cluster 99 is not in this run (clusters 1 to 12).` |
+| a cluster on both sides | `Comparison 2: a cluster cannot be on both sides.` |
+| `a` holds every cluster and `b` is `"rest"` | `Comparison 2: A holds every cluster, so the rest is empty.` |
+| the same sides as an earlier comparison, in any order | `Comparison 2 repeats an earlier one.` |
+
+The title is kept without its leading and trailing whitespace, and a blank one is `null`; each
+side is kept sorted. A run that holds `reports_per_run` reports is 409 `wrong_state`
+("Run r2 holds 20 reports, the most this server keeps for a run; delete one first."), and no
+report is ever dropped to make room. The job caps of section 4 apply as to any job. The job
+copies the run's gate (its settings, and per file its events and populations) when it is
+queued, so the cover is whole after the gate's delete; a gate deleted before then is named as
+such on the cover. The job's `run_id` and `gate_id` are `null`.
+
+Report:
+```json
+{"id": "p1", "run_id": "r2", "status": "queued|running|done|failed|cancelled",
+ "created": "...", "job": "j7", "title": str|null,
+ "request": {"comparisons": [{"a": [1, 3], "b": [6]}, {"a": [5], "b": "rest"}]},
+ "progress": 0.0, "pages": int|null, "bytes": int|null,
+ "error": {"code", "message", "param"} | null,
+ "url": "/api/v1/runs/r2/reports/p1/report.pdf" | null}
+```
+`status`, `progress` and `error` are its job's; `pages`, `bytes` and `url` are set once it is
+done, and `error` once it failed or was cancelled.
+
+- `GET /runs/{rid}/reports` -> `{"run_id": "r2", "reports": [Report]}`, oldest first.
+- `GET /runs/{rid}/reports/{pid}` -> Report. 404 `not_found` for an unknown id, or one of
+  another run.
+- `GET /runs/{rid}/reports/{pid}/report.pdf` -> the PDF, `application/pdf`, as an attachment
+  named `datanuggets-report-<rid>-<pid>.pdf`. 409 `wrong_state` ("Report p1 is not done.")
+  until its job is done.
+- `DELETE /runs/{rid}/reports/{pid}` -> 204: removes its record and folder. 409 `wrong_state`
+  while its job is queued or running: "Report p1 is still being made; cancel job j7 first."
+
+On disk a report is `reports/<pid>/report.pdf` (written as `report.pdf.part`, then renamed) and
+`report.json`, every number and string the PDF draws. A failed or cancelled job leaves no
+folder, and at boot, once the jobs are loaded, the server removes every report folder that is
+not a done report's. Every page is 595.2755905512 x 792 pt (A4's width, US Letter's height),
+vector, its text in embedded TrueType fonts. The PDF has no p-values and no tests.
+
+### 3.9 Cells of a nugget or a cluster
+
+A cells table lists a done flow run's cells of one cluster or one nugget, each pointed to its event
+in the uploaded .fcs file, with its values read again from that file; the page, the values, the
+distance and the refusals' texts are in [cell-rows.md](cell-rows.md).
+
+- `GET /runs/{rid}/clusters/{cluster}/cells?file=&sort=file&order=asc&offset=0&limit=500&at=&at_file=`
+- `GET /runs/{rid}/nuggets/{file}/{nugget0}/cells?sort=file&order=asc&offset=0&limit=500&at=`
+- `GET /runs/{rid}/clusters/{cluster}/cells.csv?file=` and `GET /runs/{rid}/nuggets/{file}/{nugget0}/cells.csv`
+
+`cluster` and `file` count from 1, `nugget0` from 0 (its row in `nuggets_<file>.csv`). `file` on
+a cluster keeps one file's cells. `sort` is `file`, `event`, `nugget`, `cluster`, `distance`,
+`fcs:<j>` (a channel, by its index in `channels`) or `arcsinh:<j>` (by its index in `arcsinh`);
+`order` is `asc` or `desc`; ties go by file, then event0, ascending, and a missing value sorts
+last. `limit` is 1 to 1,000 (`CELLROWS_PAGE_MAX`). `at` (an event0, with `at_file` on a cluster)
+opens the page that holds that cell and gives its row's index on the page. The cells are the
+rows of the run's `events_N.csv` in the scope; their values are read again through the
+package's `kept_values` once the upload is checked against `sources.json`.
+
+200:
+```json
+{"run_id": "r2",
+ "scope": {"kind": "cluster", "cluster": 3}
+          | {"kind": "nugget", "file": 1, "nugget0": 115, "nugget": 116, "cluster": 3},
+ "file": int|null, "total": 6204, "matched": 6204, "offset": 0, "limit": 500,
+ "sort": "file", "order": "asc", "at": int|null, "source": "sources.json|gate",
+ "files": [{"number": 1, "name": "190.fcs", "upload": "u1", "n_events": 71106, "cells": 479,
+            "sha256": "<64 hex>", "fil": str|null,
+            "check": {"sha256": "match", "against": "sources.json|gates.json", "at": "..."} | null,
+            "compensation": str|null}],
+ "channels": [{"pnn": "FJComp-BUV395-A", "pns": "CD45RA", "label": "CD45RA (FJComp-BUV395-A)",
+               "clustered": int|null, "note": str|null}],
+ "arcsinh": [{"label": "CD45RA (FJComp-BUV395-A)", "pnn": "FJComp-BUV395-A", "cofactor": 150.0}],
+ "transform": "arcsinh|none",
+ "distance": {"space": "scaled|arcsinh|fcs scaled|fcs", "center": "original|random|mean",
+              "unit": "SD units|arcsinh units|file units", "text": str},
+ "limits": {"page_max": 1000, "table_max": int, "export_max": int|null},
+ "rows": {"file": [int], "event0": [int], "nugget0": [int], "cluster": [int],
+          "distance": [float], "center": [int] | null,
+          "fcs": [[float|null]], "arcsinh": [[float|null]]}}
+```
+`total` is the scope's cells, `matched` those `file` keeps. `files` lists the files holding the
+scope's cells (`[]` for none), `check` null for a file the page did not read. `channels` are
+the first file's channels every file of the table has, in its order, `clustered` the channel's
+index in `arcsinh` (null when not clustered or under transform none), and `note` what flowio's
+preprocess did to its values (`$PnE`, `$PnG`, `$TIMESTEP`) or null. `rows` are column arrays
+over the page: `center` a cell's count of cells at its nugget's center (0 for a cell elsewhere),
+null under center method `mean`; `fcs` follows `channels` and `arcsinh` follows `arcsinh`, float32
+files' values as their shortest float32 decimal, a value that is not a number as null.
+`source` says whether the record of the files is the run's `sources.json` or, for a run made
+before runs wrote it, its gate's gates.json.
+
+The CSV streams every row of the scope (or `file`'s), file by file, as an attachment named
+`<rid>-cluster<c>-cells.csv`, `<rid>-cluster<c>-file<n>-cells.csv` or
+`<rid>-file<f>-nugget<nugget0 + 1>-cells.csv`, `text/csv; charset=utf-8`, with the header
+```
+file,file_number,upload,sha256,fcs_event,event0,total_events,nugget,nugget0,cluster,distance,center,fcs:<$PnN>...,arcsinh:<label>...
+```
+(`arcsinh:` columns only with the transform; `center` 1 or 0, empty under `mean`), its header and
+name and upload cells formula-safe as in 3.6. Every file is checked before the first byte; a read
+that fails after it closes the response unfinished.
+
+| Fault | Status, code (param) |
+|---|---|
+| an unknown run | 404 `not_found` |
+| the run not done, not a flow run, or its record of files missing a file it clustered, unreadable, or (an old run) its gate deleted, not done or disagreeing with its uploads | 409 `wrong_state` |
+| a file's upload deleted or missing, its size or SHA-256 not the record's, or a `$PnN` repeated | 409 `wrong_state`, naming the file by its upload |
+| a cluster, file or nugget0 the run lacks | 404 `not_found` |
+| `file` holding none of the scope's cells; a `sort` or `order` it doesn't take; `at` on a cluster without `at_file` | 422 `invalid_setting` (`file`, `sort`, `order`, `at_file`) |
+| the cells over the table's cap, or a CSV's over `cellrows_export_max` | 413 `too_large` (`file`) |
+| more fills or CSVs a minute from one address than `cellrows_fills_per_ip_minute` / `cellrows_exports_per_ip_minute` | 429 `rate_limited`, with `Retry-After` |
+| a read that would not fit in the memory free now; another table's read past 60 s | 503 `busy` |
+
+Out-of-range path and query numbers (`cluster` < 1, `nugget0` < 0, `limit` over 1,000) are 422
+from the request check. A table read once is kept in memory and served again without a read or
+a fill counted, until one of its files changes on disk or the run is deleted.
+
 ## 4. MODE config (`app/server/dnapp/config.py`, one frozen dataclass `Settings.from_env()`)
 
 | Env | Default | Meaning |
@@ -716,17 +880,18 @@ the server at start.
 | `DN_MODE` | `local` | `local` or `trial` |
 | `DN_DATA_DIR` | `<repo>/tmp/appdata` outside Docker; `/data` in the image | workspaces and job files |
 | `DN_WEB_DIR` | `<repo>/app/web`; `/app/app/web` in the image | static page |
-| `DN_DEMO_DIR` | `<repo>/app/demo`; `/app/app/demo` in the image | demo manifest and data |
+| `DN_DEMO_DIR` | `<repo>/app/demo`; `/app/app/demo` in the image | demo manifest and data; the image has no such folder, so `GET /demos` lists none |
 | `HOST` | `127.0.0.1`; image sets `0.0.0.0` | bind address |
 | `PORT` | `8000` | bind port |
-| `DN_WORKERS` | trial 1, local min(2, cpu count) | ProcessPoolExecutor(spawn) size |
-| `DN_JOBS` | trial 1, local -1 | create_dn n_jobs / CLI --jobs |
+| `DN_WORKERS` | trial 1, local min(2, cpu count) | ProcessPoolExecutor(spawn) size; each flow job's files at once plan within 0.8 / `DN_WORKERS` of the memory free |
+| `DN_JOBS` | trial 1, local -1 | ClusterSettings.n_jobs / CLI --jobs: files at once, sharing the cores with create_dn |
 | `DN_COOKIE_SECURE` | `0` | `Secure` cookie flag |
 | `DN_TRUST_PROXY` | `0` | `1`: client IP from `X-Real-IP` |
 | `DN_DOCKER_COMMAND` | `docker_command` in 3.2 | the run command "Run it locally" shows |
 | `DN_ALLOWED_HOSTS` | empty | comma-separated Host names the app answers besides the loopback ones (3.7), or `*` for any |
 
-Trial caps (constants in config.py; local: none, except k <= 100 and the cells bounds below):
+Trial caps (constants in config.py; local: none, except k <= 100, the cells bounds and the
+report comparisons below):
 
 | Name | Value |
 |---|---|
@@ -748,6 +913,11 @@ Trial caps (constants in config.py; local: none, except k <= 100 and the cells b
 | `TTL_IDLE_S` / `TTL_MAX_S` | 21,600 / 86,400 |
 | `SWEEP_S` | 600 |
 | `MIN_FREE_BYTES` | 1 GB (507 below) |
+| `REPORT_COMPARISONS_MAX` | 24 comparisons in one report (local: 100, the k cap) |
+| `REPORTS_PER_RUN` | 20 (409 at the cap; none dropped) |
+| `CELLROWS_TABLE_MAX` | 200,000 cells in one cells table (local: 1,000,000), lowered until one table's values fit in 256 MB |
+| `CELLROWS_EXPORT_MAX` | 500,000 cells in one cells CSV (local: none) |
+| `CELLROWS_FILLS_PER_IP_MINUTE` / `CELLROWS_EXPORTS_PER_IP_MINUTE` | 30 cells tables read from the files / 6 cells CSVs, per address and minute (429 over) |
 
 Uvicorn: `python -m dnapp` runs `uvicorn.run(create_app(), host=HOST, port=PORT, workers=1)`.
 Dev ports: server 8811, web fixture server 8812, integration 8810.
@@ -766,9 +936,9 @@ Dev ports: server 8811, web fixture server 8812, integration 8810.
             "suggested": {"pops": [[1], [1], [1, 2], [1]], "groups": ["A", "A", "B", "B"], "k": 8,
                           "cofactor": 6000}}]}
 ```
-`kind` is `fcs`; `path` is relative to `app/demo/`; `url` set means the file is fetched
-at image build by `app/scripts/fetch_demos.py` (sha256-checked; mismatch fails the build) and not
-committed; `rows` = total events. Demos: PBMC flow (Zenodo 22079206, CC BY 4.0, 4 FCS files
+`kind` is `fcs`; `path` is relative to `app/demo/`; `url` set means the file is fetched by
+`app/scripts/fetch_demos.py` for development and for CI's smoke test (sha256-checked; a mismatch
+fails the fetch), and is never committed or put in the image; `rows` = total events. Demos: PBMC flow (Zenodo 22079206, CC BY 4.0, 4 FCS files
 190/193/199/223, fetched; sha256 in notes). `suggested` (flow `pops`, `groups`, `k`,
 `cofactor`) stays in the manifest: `GET /demos` does not send it, and neither the page, the
 fixture builder nor `smoke.py` reads it.
@@ -888,7 +1058,11 @@ fixture builder nor `smoke.py` reads it.
   no network but same origin; works offline.
 - W2 `?fixtures=1` renders every screen from fixtures with zero console errors at 1440 and 390 px.
 - W3 Light theme on first load with OS in dark mode; toggle to dark persists across reload.
-- W4 Upload screen: FCS upload (`.fcs` only) with each channel's stats; demos list with "Load".
+- W4 Upload screen: FCS upload (`.fcs` only) with each channel's stats; demos list with "Load"
+  for the FCS demos whose files are on the server, and no demo section when there are none, as in
+  the image. A dataset's tab, opened from its row in the explorer, lists every file of the dataset
+  ticked up to the files-per-gate cap and gates the ticked files with the upload's gate form
+  ([datasets](flow-only-and-datasets.md#on-the-page)).
 - W5 Gate screen: local_maxima/gates PNGs, populations per file with their colours, pops picker,
   group name per file.
 - W6 Run form: flow settings with defaults from `/config`, row filters (column, op, value(s)) and
@@ -897,16 +1071,29 @@ fixture builder nor `smoke.py` reads it.
 - W8 Nuggets view: solid opaque markers, no outlines, colour = cluster colour from the payload,
   size by weight on by default, the diameter following ln(1 + w) / ln(1 + wmax) with a size key
   ([cluster-panel.md](cluster-panel.md)); a Point size control scales every marker from 0.5x to
-  3x; 100 clusters each get their own legend entry with the payload colour. Clicking a point opens
+  3x; 100 clusters each get their own legend entry with the payload colour. Each entry leads with
+  the cluster's cells, the sum of its nuggets' weights, and their share of the run's cells
+  (`Cluster 10 13,774 cells · 12.8%`); the legend's summary and the plot's header count the cells
+  of the clusters drawn, then their nuggets (`107,581 of 107,581 cells shown (4,000 nuggets)`), and
+  hiding or isolating clusters changes both. A cluster of a million cells or more gives them in
+  millions with the word kept (`Cluster 3 3.3M cells · 30.5%`), its tooltip exact; only beside the
+  280px inspector do the rows drop the word, under a `cells · % of run` caption. Clicking a point opens
   the point card: each marker's value as plotted and back in the file's units, c x sinh(v). The
   card, or Open box plots under the plot, opens the run's box plots tab on a cluster.
-- W9 Cells view (R3): sampled events, opaque, no outlines, same colours; toggle Nuggets/Cells.
+- W9 Cells view (R3): sampled events, opaque, no outlines, same colours; toggle Nuggets/Sampled.
+  The legend, header and status keep the exact cells of the Nuggets view; the points drawn are
+  counted as sampled (`(8,000 sampled)`), never as cells. The Points switch names them beside the
+  run's exact cells, both labelled: `Sampled cells (8,000 of 107,581)`.
 - W10 Exact views (R4): axis picker (any 3 of PC1..PC5 or variables) with an animated transition;
   parallel coordinates across all dims coloured by cluster; variance explained shown on PC axis
   labels.
   No colour = PC4 and no size = PC5 encodings remain.
 - W11 Compare screen (R2): sample x cluster counts and percents table + stacked bars per sample;
   group summary (mean, sd, diff, log2fc vs reference) and per-cluster marker means by group.
+  Cells lead: each hover gives a sample's or a group's cells before its share, the table ends
+  with an All samples row (each cluster's cells, or its share of the run's in Percent), the group
+  table has a Cells column, a marker mean's hover ends with the cells behind it, and the head line
+  counts the run's cells.
 - W12 Storage copy and "Run it locally" from `/config` (R9); no "account" text anywhere.
 - W13 The unfixed findings in the v3 review (F1..) that touch carried-over code are fixed.
 
@@ -923,9 +1110,11 @@ fixture builder nor `smoke.py` reads it.
 - D4 `.github/workflows/app.yml` runs on pull_request, on push to `main`, on manual dispatch and inside every
   release before the upload to an index. It builds the image natively on amd64 and on arm64
   (both blocking) and runs it in `local` and in `trial` mode. `app/scripts/smoke.py` checks
-  health, config (mode, caps null or not), the `/` CSP, loading the PBMC demo, a gate and a flow
-  run to done, and the run's plot payload, files and zip. It also runs the app tests from `app/`
-  with `-n 2`, so both testpaths run. It pushes nothing.
+  health, config (mode, caps null or not), the `/` CSP, an empty workspace with no demos, an
+  upload of the four PBMC files the workflow fetches onto the runner (`smoke.py --fcs`), a gate
+  and a flow run to done, and the run's plot payload, files and zip. The workflow also checks that
+  the image holds no `/app/app/demo`, no FCS or NPZ file under `/app` and an empty `/data`. It
+  also runs the app tests from `app/` with `-n 2`, so both testpaths run. It pushes nothing.
   Actions are pinned by SHA like the other workflows, with `permissions: contents: read`.
 - D4b `.github/workflows/image.yml` publishes a release to `ghcr.io/ron2k1/datanuggets-flow` from a
   tag `v<version>` on `main`. `release.yml` calls it after the PyPI upload. It pushes the build
@@ -933,7 +1122,8 @@ fixture builder nor `smoke.py` reads it.
   `.github/dependabot.yml` proposes new base image digests and action SHAs weekly.
 - D5 `app/demo/manifest.json` per section 5 with real sha256 values; `fetch_demos.py` verifies
   them and refuses a mismatch; the demo data under `app/demo/data/` is fetched and gitignored,
-  never committed.
+  never committed and never copied into the image. CI fetches the files onto its runner for the
+  smoke test.
 - D6 `docs/app/running-locally.md`: build, run, volume, MODE, ports, how data stays on disk.
 
 ### Integration (I)
@@ -945,6 +1135,17 @@ fixture builder nor `smoke.py` reads it.
 
 ## 9. Amendments
 
+- [report.md](report.md) adds cluster reports to the box plots: a PDF of comparisons, each of
+  one or more clusters against other clusters or the rest of the run. The server gains a job
+  kind `"report"`, five routes under `/runs/{rid}/reports` (3.8), the record kind `reports` in
+  `meta.json` with ids `p1`, `p2`, ... and the folder `reports/<pid>/`, `"reports": [Report]` in
+  `GET /workspace`, `report_comparisons_max` in `/config` `limits`, and the caps
+  `report_comparisons_max` and `reports_per_run` (section 4). `DELETE /runs/{rid}` takes the
+  run's reports and is refused while one is being made, and `DELETE /workspace` takes every
+  report. The page gains a Create report button at the bottom of the box plots tab's right
+  column (the slot `cluster.more`) and the run's Reports tab. The workspace and config fixtures
+  carry the new keys (`"reports": []`), so I1 holds as it stands. Sections 3.1, 3.2, 3.4 and 4
+  are edited in place to match. Where report.md is silent, this file holds.
 - [contract-livecells.md](contract-livecells.md) adds the Live cells step between Populations and
   Cluster on the flow path: the package module `datanuggets_flow.livecells` (built), a job kind
   `"livecells"`, four routes under `/flow/gates/{gid}/livecells` and `LIVECELLS_*` caps (server),
@@ -981,3 +1182,14 @@ fixture builder nor `smoke.py` reads it.
   `"datasets": [Dataset]` in `GET /workspace`, which `DELETE /workspace` empties. The page groups
   the uploads; the workspace fixtures list `"datasets": []`. Sections 3 and 6 are edited in place
   to match; I1 holds as it stands, since the fixtures carry the new key.
+- [cell-rows.md](cell-rows.md) adds the cells table: the four routes of 3.9 under
+  `/runs/{rid}/clusters/{cluster}/cells` and `/runs/{rid}/nuggets/{file}/{nugget0}/cells`, served
+  by a new server feature, `features/cellrows`, and a run's `sources.json`, its record of the
+  files it read, which the flow worker writes as a run starts and the plot payload reads each
+  file's `events` from (3.5). The caps `cellrows_table_max`, `cellrows_export_max`,
+  `cellrows_fills_per_ip_minute` and `cellrows_exports_per_ip_minute` join `GET /config`'s
+  limits and section 4. The page opens a table from the plot's point card (**Show its N cells**)
+  and from the box plots tab (**Cells of cluster C (N)** in slot `cluster.more`). The tab now
+  puts the slot's parts in one host, `div.cp-slot`, which `cluster-panel.css` places in the right
+  column; `report.css` placed the report's part before. Where cell-rows.md is silent, this file
+  holds.

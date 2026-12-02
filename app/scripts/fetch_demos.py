@@ -1,9 +1,10 @@
 """Fetch and verify the demo files listed in app/demo/manifest.json.
 
-A file whose manifest entry has a ``url`` is downloaded (the Docker build runs this); a file
-without one is committed and only checked. Every file is checked against its ``bytes`` and
-``sha256``, and a mismatch is an error: a bad download is deleted and the exit code is 1, so the
-image build fails instead of shipping a wrong file.
+A file whose manifest entry has a ``url`` is downloaded; a file without one is committed and
+only checked. Every file is checked against its ``bytes`` and ``sha256``, and a mismatch is an
+error: a bad download is deleted and the exit code is 1. The Docker image carries none of these
+files. CI runs this on its runner for the FCS files the smoke test uploads, and a checkout runs it
+to offer the demo when the app runs outside Docker.
 
 Standard library only, so it runs before the app's environment exists.
 

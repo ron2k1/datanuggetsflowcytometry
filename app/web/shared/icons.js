@@ -15,6 +15,7 @@ export const ICON = {
   compare: '<path d="M3 13.5V8M6.3 13.5V4M9.7 13.5V9.5M13 13.5V6"/>',
   boxes: '<rect x="2.5" y="5" width="4" height="6" rx=".6"/><rect x="9.5" y="4" width="4" height="5" rx=".6"/><path d="M4.5 2.5V5M4.5 11v2.5M11.5 2V4M11.5 9v3M2.5 8h4M9.5 6.5h4"/>',
   files: '<path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/>',
+  report: '<path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3M6 8.5h4M6 11h4"/>',
   job: '<circle cx="8" cy="8" r="5.6"/><path d="M8 4.8V8l2.2 1.6"/>',
   local: '<rect x="2" y="3" width="12" height="8" rx="1.2"/><path d="M5.5 13.5h5M8 11v2.5"/>',
   menu: '<path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/>',

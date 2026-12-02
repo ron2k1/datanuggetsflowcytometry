@@ -3,6 +3,7 @@
 // its boxes from the sampled cells, each standing for its file's kept / sampled cells, because
 // cells.csv takes the same number from every file whatever its size.
 import { BOX_MIN_CELLS } from '../../shared/config.js';
+import { cellTotals, clusterOf } from '../../shared/cells.js';
 
 // Quantile q of xs, sorted ascending, with weights ws. Value i sits at its weight's midpoint,
 // (C_i - w_i / 2) / W; q interpolates between the two values around it and takes the first or
@@ -48,27 +49,17 @@ function splits(P) {
 }
 const partOf = s => ({ key: s.key, label: s.label, gi: s.gi, file: s.file });
 
-// Cluster c's cells (the sum of its nuggets' weights), the run's, its nugget count, and per group
-// or file its cells (count) out of that part's kept cells (of).
+// Cluster c's cells (the sum of its nuggets' weights, shared/cells.js), the run's, its nugget
+// count, and per group or file its cells (count) out of that part's kept cells (of).
 export function counts(P, c) {
-  const { weight, cluster, file } = P.nuggets;
-  const inC = new Map(), all = new Map();
-  let cells = 0, total = 0, nuggets = 0;
-  for (let i = 0; i < weight.length; i++) {
-    const w = weight[i];
-    total += w;
-    if (file) all.set(file[i], (all.get(file[i]) || 0) + w);
-    if (cluster[i] !== c) continue;
-    cells += w;
-    nuggets++;
-    if (file) inC.set(file[i], (inC.get(file[i]) || 0) + w);
-  }
+  const T = cellTotals(P.nuggets), { cells, nuggets } = clusterOf(T, c);
+  const inC = T.byClusterFile.get(c) || new Map();
   const parts = splits(P).map(s => {
     let count = 0, of = 0;
-    for (const n of s.files) { count += inC.get(n) || 0; of += all.get(n) || 0; }
+    for (const n of s.files) { count += inC.get(n) || 0; of += T.byFile.get(n) || 0; }
     return { ...partOf(s), count, of };
   });
-  return { cells, total, nuggets, parts };
+  return { cells, total: T.total, nuggets, parts };
 }
 
 // What each sampled cell stands for: its file's kept cells (the sum of the file's nugget weights)
@@ -77,8 +68,7 @@ export function counts(P, c) {
 export function cellWeights(P, cells) {
   const out = new Float64Array(cells.n).fill(1);
   if (!cells.file || !P.nuggets.file) return out;
-  const kept = new Map(), sampled = new Map();
-  P.nuggets.file.forEach((f, i) => kept.set(f, (kept.get(f) || 0) + P.nuggets.weight[i]));
+  const kept = cellTotals(P.nuggets).byFile, sampled = new Map();
   for (const f of cells.file) sampled.set(f, (sampled.get(f) || 0) + 1);
   for (let i = 0; i < cells.n; i++) {
     const f = cells.file[i];

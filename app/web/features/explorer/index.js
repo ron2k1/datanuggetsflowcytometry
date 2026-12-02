@@ -1,21 +1,23 @@
 // The explorer: Start, the FCS uploads by dataset, gates, flow runs (with their tabs) and live
-// jobs, then "Run it locally". Rows open tabs by event; files dropped on it are sent to the
-// uploader. A dataset is renamed in place; a file or a gate is deleted from its row
-// (docs/app/deleting.md).
+// jobs, then "Run it locally". Rows open tabs by event; a dataset's row opens its tab and its
+// chevron folds it. Files dropped on it are sent to the uploader. A dataset is renamed in place;
+// a file or a gate is deleted from its row (docs/app/deleting.md).
 import { $, el, iconBtn, toast, confirmDanger } from '../../shared/dom.js';
 import { svg } from '../../shared/icons.js';
 import { fmtBytes, fmtInt, plural } from '../../shared/format.js';
 import { largest, stainText } from '../../shared/datasets.js';
 import { EV } from '../../shared/events.js';
-import { S, emit, subscribe, activity, tabsNow, fcsUploads, datasets, datasetOf, nameDataset, flowRuns, flowJobs, deleteUpload, deleteGate } from '../../shared/store.js';
+import { S, emit, subscribe, activity, tabsNow, fcsUploads, datasets, datasetOf, datasetTab, nameDataset, flowRuns, flowJobs, deleteUpload, deleteGate } from '../../shared/store.js';
 
 const openTab = key => emit(EV.openTab, { key });
 // A dataset's folder starts open; these are the keys of the ones closed.
 const shut = new Set();
 // The rename field while one is open: the explorer does not redraw under it, and stale says a
-// redraw was asked for meanwhile. acts holds each dataset's rename button from the last draw.
+// redraw was asked for meanwhile. acts holds each dataset's rename button from the last draw, and
+// chevs its chevron.
 let editing = null;
 const acts = new Map();
+const chevs = new Map();
 // pressed while a mouse button (or a touch's mouse events) is down; held when the field closed
 // during that press with a redraw to make, which waits for the click so it lands on its row.
 let pressed = false, held = false;
@@ -29,7 +31,8 @@ function row(depth, icon, kindCls, name, opts = {}) {
     class: 'tree-row' + (opts.active ? ' is-active' : '') + (opts.root ? ' is-root' : ''), style: `--depth:${depth}`,
     title: opts.title || name, 'aria-expanded': opts.open == null ? null : String(opts.open), onclick: opts.onclick,
   },
-    el('span', { class: 'chev' + (opts.open ? ' open' : ''), html: opts.open == null ? '' : svg('chev') }),
+    // a row whose chevron is a button of its own (a dataset's) has none inside
+    opts.chev === false ? null : el('span', { class: 'chev' + (opts.open ? ' open' : ''), html: opts.open == null ? '' : svg('chev') }),
     el('span', { class: 'k-' + kindCls, html: svg(icon) }),
     el('span', { class: 'tree-name', text: name }),
     opts.warn ? el('span', { class: 'tree-warn', title: opts.warn, html: svg('warn') }) : null,
@@ -82,12 +85,25 @@ const stainsText = d => (d.stains.length ? `Stains differ between its files:\n${
 const datasetTitle = (d, base) => [`${d.name} · ${plural(d.channels.length, 'colour channel')}`,
   d.diff ? `Compared with ${base.name}, it ${d.diff}.` : null, stainsText(d)].filter(Boolean).join('\n');
 
-// A dataset's folder row, its rename button and, while it is open, its files.
+// A dataset's folder row, which opens the dataset's tab and its folder; the chevron before it,
+// which folds and unfolds the folder and, when it had the focus, gives it to the chevron drawn in
+// its place; its rename button and, while it is open, its files.
 function drawDataset(tree, d, base, active) {
-  const open = !shut.has(d.key);
-  const item = el('div', { class: 'tree-item' }, row(1, open ? 'folderOpen' : 'folder', 'folder', d.name, {
-    open, meta: plural(d.files.length, 'file'), title: datasetTitle(d, base), warn: stainsText(d),
-    onclick: () => { if (shut.has(d.key)) shut.delete(d.key); else shut.add(d.key); renderExplorer(); },
+  const open = !shut.has(d.key), key = datasetTab(d);
+  const chev = el('button', {
+    type: 'button', class: 'tree-chev' + (open ? ' open' : ''), style: '--depth:1', html: svg('chev'),
+    'aria-expanded': String(open), 'aria-label': `${open ? 'Collapse' : 'Expand'} ${d.name}`, title: open ? 'Collapse' : 'Expand',
+    onclick: e => {
+      const had = document.activeElement === e.currentTarget;
+      if (open) shut.add(d.key); else shut.delete(d.key);
+      renderExplorer();
+      if (had && chevs.has(d.key)) chevs.get(d.key).focus();
+    },
+  });
+  chevs.set(d.key, chev);
+  const item = el('div', { class: 'tree-item' + (active === key ? ' is-active' : '') }, chev, row(1, open ? 'folderOpen' : 'folder', 'folder', d.name, {
+    chev: false, active: active === key, meta: plural(d.files.length, 'file'), title: datasetTitle(d, base), warn: stainsText(d),
+    onclick: () => { shut.delete(d.key); openTab(key); },
   }));
   // A name is kept for a set of colour channels, so a dataset without any cannot have one.
   if (d.channels.length) {
@@ -159,6 +175,7 @@ function renderExplorer() {
   const activeBase = active.split('~')[0];
   tree.replaceChildren();
   acts.clear();
+  chevs.clear();
   dels.clear();
   tree.append(row(0, 'start', 'start', 'Start', { root: true, active: active === 'start', onclick: () => openTab('start') }));
   const ups = fcsUploads(), ds = datasets(), base = largest(ds);
@@ -175,7 +192,7 @@ function renderExplorer() {
     if (!open) return;
     // A run that is not done has no outputs (a cancelled or failed one never will): only its record opens.
     const items = done
-      ? [['plot', 'plot', 'Plot'], ['compare', 'compare', 'Compare samples'], ['files', 'files', 'Files'], ['record', 'json', 'Run record']]
+      ? [['plot', 'plot', 'Plot'], ['compare', 'compare', 'Compare samples'], ['files', 'files', 'Files'], ['record', 'json', 'Run record'], ['report', 'report', 'Reports']]
       : [['record', 'json', 'Run record']];
     for (const [kind, icon, label] of items) {
       const key = `${kind}:${r.id}`;

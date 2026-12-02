@@ -36,7 +36,7 @@ def test_config_local_and_trial(make_client):
     assert set(local) == CONFIG_KEYS
     assert local["caps"] is None and local["ttl"] is None
     assert local["storage_note"] == "Files stay on this computer."
-    assert local["limits"] == {"k_max": 100}
+    assert local["limits"] == {"k_max": 100, "report_comparisons_max": 100}
     assert set(local["defaults"]) == {"gate", "cluster", "cofactor_auto"}
     assert "n_jobs" not in local["defaults"]["cluster"]
     assert local["defaults"]["cluster"]["standardize"] is True  # the Scale stage, on by default

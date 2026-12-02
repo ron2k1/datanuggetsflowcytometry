@@ -27,7 +27,7 @@ A feature folder holds only the files it needs. `router.py` holds its routes; `s
 records and logic behind them, and the class another feature reaches it through, when one does;
 `schemas.py` its request bodies; `worker.py` the work its jobs run in a worker process; `tests/`
 its own tests. Larger features split further by step (uploads has `receive.py` and
-`describe.py`, plot has `cells.py`).
+`describe.py`, report has `stats.py`, `numbers.py`, `layout.py` and `pdf.py`).
 
 ## The features
 
@@ -49,8 +49,10 @@ provides; "uses" names the services it reads from the shared state.
 | `plot` | `GET /runs/{rid}/plot`, `GET /runs/{rid}/cells` | | runs |
 | `compare` | `GET /runs/{rid}/compare` | | runs |
 | `downloads` | `GET /runs/{rid}/files/{name}`, `GET /runs/{rid}/download.zip` | | runs |
+| `report` | `POST /runs/{rid}/reports`, `GET /runs/{rid}/reports`, `GET /runs/{rid}/reports/{pid}`, `GET /runs/{rid}/reports/{pid}/report.pdf`, `DELETE /runs/{rid}/reports/{pid}` | `RunUser`, `WorkspaceSection` | runs, gates, jobs, its own `Reports` in `features` |
+| `cellrows` | `GET /runs/{rid}/clusters/{cluster}/cells`, `GET /runs/{rid}/nuggets/{file}/{nugget0}/cells`, and each one's `.csv` | `RunUser` | runs, gates, uploads, limits, its own `CellRows` in `features` |
 
-Three features run jobs: `gates`, `flow` and `livecells`. Each has a `worker.py` whose work
+Four features run jobs: `gates`, `flow`, `livecells` and `report`. Each has a `worker.py` whose work
 function main.py registers under the job kind in `JOB_KINDS`; the `jobs` feature runs whatever
 that table names and knows no kind itself. `runs` holds the records that `flow` creates, and
 `plot`, `compare` and `downloads` serve a done run's files. `livecells` keeps
@@ -61,6 +63,24 @@ in-memory cache, in FastAPI's threadpool and never in the job pool. The cache al
 loads (one per set at a time, and no more sets loading at once than it keeps), since a load
 reads a whole set into memory. At boot, after the jobs are loaded, main.py has `livecells`
 remove the set folders that are not a done set's, which a crash or kill can leave half written.
+
+`report` makes a PDF of a done run's box plots ([docs/app/report.md](../app/report.md)). Its
+job reads the run's folder through `core/run_outputs.py` and `core/run_cells.py`, the readers
+behind `GET /runs/{rid}/plot` and `/cells`, so its numbers start from the arrays the page gets;
+`stats.py` ports the web's `stats.js` and `jsfmt.py` its number formats, and `numbers.py` builds
+every number and string the pages draw, which the job writes as `report.json` beside the PDF.
+Only `layout.py` and `pdf.py` import matplotlib, inside the functions the job calls, with its
+PDF backend and every rcParam set in an `rc_context`; the API process never loads it. At boot main.py has `report` remove the
+report folders that are not a done report's, as it has `livecells` remove its sets.
+
+`cellrows` lists a done run's cells of a cluster or a nugget ([docs/app/cell-rows.md](../app/cell-rows.md)).
+It reads which cells from the run's `events_N.csv` and their values again from each upload,
+through `core/package/livecells.py`'s `rows_values` (the package's `kept_values`) once
+`core/package/flow.py`'s `file_check` finds the upload is the file in the run's record, which is
+`core/run_sources.py`'s `sources.json` (the flow worker writes it as a run starts) or, for an
+older run, its gate's entries. It runs in FastAPI's threadpool, never in the job pool: one table
+reads its files at a time, server-wide, after a check that the read fits in the memory free, and
+a filled table stays in an in-memory cache bounded in bytes, so its pages and sorts read nothing.
 
 `datasets` keeps only the names given to channel sets, as records in `meta.json`; the page
 groups uploads into datasets itself. At the cap on names it reads the uploads, to remove the
@@ -81,7 +101,9 @@ names of the sets none of them has. The rule that a gate takes files of one data
 - `limits.py`: the trial's per-IP, per-hour and per-day limits, the per-minute window the
   live-cells counts take, and the disk floor.
 - `workspace.py`: the workspace folders, `meta.json`, the record lists and id counters.
-- `payload.py`, `run_outputs.py`, `filters.py`, `pops.py`: reading what the package writes, and
+- `payload.py`, `run_outputs.py`, `run_cells.py`, `filters.py`, `pops.py`: reading what the
+  package writes (`run_cells.py` reads a run's sampled cells, for `GET /runs/{rid}/cells` and
+  a report alike), and
   the row filter and the per-file population choice that several features take. Each is here
   because more than one feature uses it.
 - `datasets.py`: an upload's colour channel set, and the check that a request's uploads are of
@@ -100,13 +122,14 @@ reads the implementation from the shared state. It never imports the other featu
 
 | Interface | Implemented by | Used by |
 |---|---|---|
-| `JobRunner` (with `Job`, `Work`, `Reporter`) | `jobs.service.JobManager` | gates, flow, livecells, runs, workspaces, meta; each worker's work function gets a `Reporter` |
+| `JobRunner` (with `Job`, `Work`, `Reporter`) | `jobs.service.JobManager` | gates, flow, livecells, runs, report, workspaces, meta; each worker's work function gets a `Reporter` |
 | `UploadStore` | `uploads.service.Uploads` | demos, gates, flow, datasets |
 | `UploadUser` | gates | uploads, before it deletes an upload |
-| `GateStore` | `gates.service.Gates` | flow, livecells |
+| `GateStore` | `gates.service.Gates` | flow, livecells, report |
 | `GateUser` | runs, livecells | gates, which asks each user before deleting a gate and tells each one as it does |
-| `RunStore` | `runs.service.Runs` | flow, plot, compare, downloads |
-| `WorkspaceSection` | uploads, gates, runs, jobs, datasets | workspaces, for the `GET /workspace` body |
+| `RunStore` | `runs.service.Runs` | flow, plot, compare, downloads, report |
+| `RunUser` | report | runs, which asks each user before deleting a run and tells each one as it does |
+| `WorkspaceSection` | uploads, gates, runs, jobs, datasets, report | workspaces, for the `GET /workspace` body |
 
 `ACTIVE` and `FINAL`, the job statuses, sit beside them.
 
@@ -116,9 +139,9 @@ reads the implementation from the shared state. It never imports the other featu
 (`core/state.py`) that holds them, typed by interface, plus three tables:
 
 - `sections`: the record kinds `GET /workspace` lists, by key, in the body's order;
-- `upload_users` and `gate_users`: who is asked, in order, before an upload or a gate is deleted.
-  The first one that gives a reason refuses the delete with a 409. A gate's users are then told
-  it is going, so each drops what it keeps for the gate.
+- `upload_users`, `gate_users` and `run_users`: who is asked, in order, before an upload, a gate
+  or a run is deleted. The first one that gives a reason refuses the delete with a 409. A gate's
+  or a run's users are then told it is going, so each drops what it keeps for it.
 - `features`: a feature's own service that keeps state between requests and that no other
   feature reads, by the feature's name. The feature reads it with `core.deps.own`, which checks
   its type, so `State` names no feature class.

@@ -51,11 +51,12 @@ in `app/web/vendor/LICENSE-plotly.txt`, which the image also carries.
 
 ### Demo data
 
-The image carries one demo, listed in `app/demo/manifest.json`: four FCS files, `190.fcs`,
-`193.fcs`, `199.fcs` and `223.fcs`, from the Zenodo record cited under
-[Flow-cytometry test data](#flow-cytometry-test-data), under the same CC BY 4.0 license. They
-are downloaded unmodified while the image is built, checked against the sha256 in the manifest,
-and are not in the repository.
+`app/demo/manifest.json` lists one demo: four FCS files, `190.fcs`, `193.fcs`, `199.fcs` and
+`223.fcs`, from the Zenodo record cited under
+[Flow-cytometry test data](#flow-cytometry-test-data), under the same CC BY 4.0 license.
+`app/scripts/fetch_demos.py` downloads them unmodified, for development and for CI's smoke test
+of the image, and checks them against the sha256 in the manifest. They are not in the repository
+or in the image.
 
 ### Derived app fixtures
 
@@ -69,9 +70,9 @@ clustered, and the files record those results.
 
 ### Docker image contents
 
-The image `ghcr.io/ron2k1/datanuggets-flow` contains the plotly.js bundle and the demo above.
-It leaves out the derived app fixtures, which only the page's development mode serves. It also
-contains:
+The image `ghcr.io/ron2k1/datanuggets-flow` contains the plotly.js bundle and no datasets. It
+leaves out the demo files above and the derived app fixtures, which only the page's development
+mode serves. It also contains:
 
 - The Debian-based `python:3.12-slim` image, pinned in the `Dockerfile` by its digest
   `sha256:12316debbfb86890f6b2d825820612741ba527ad5a44e3902759141d572bfe8f`. Each Debian

@@ -14,6 +14,7 @@ from datanuggets.projection import tsne_3d
 from datanuggets_flow._defaults import (
     FLOW_COFACTOR_MIN_NEGATIVE,
     FLOW_GATE_DPI,
+    FLOW_MEMORY_SHARE,
     FLOW_RESULT_DPI,
     FLOW_SKEW_WARN,
 )
@@ -146,6 +147,8 @@ def cluster_stage(
     read: Reader = read_fcs,
     on_event: OnEvent | None = None,
     figure: Callable[..., Figure] | None = None,
+    check: Callable[[], None] | None = None,
+    memory_share: float = FLOW_MEMORY_SHARE,
 ) -> RunResult:
     """The clustering stage in the folder out, which must exist: the channels resolved (default
     ones less any holding NaN or an infinite value, by finite_channels, a pass over the raw
@@ -163,17 +166,29 @@ def cluster_stage(
     checked, "select" with selection.csv's table, "cofactor" per file read (nothing to print)
     while auto tallies, "transform" with what it does and the cofactor used and why, "scale" per
     file read (with nothing to print) while the Scale stage pools its stats, then "scale" with
-    what it does, "nuggets" per kept file, "cluster" with each cluster's percent and the k used,
+    what it does, "nuggets" once with nothing to print (its data says how many files the pass
+    runs at once) then per kept file, "cluster" with each cluster's percent and the k used,
     "tsne" before the 2-D fit and again before the 3-D call (nothing to print; its data gives
     the nuggets and the dims, 2 then 3), and "figures" (nothing to print) once the viewer's
     tables are written, before the figures are drawn. A handler that raises stops the stage at
-    that event. The result's cofactor is the Cofactor used, for state.write_run. With
-    row_filters, selection.csv counts the cells that pass them, so it is written after the
-    nuggets are made.
+    that event. The passes over the files (the channels', auto's tally, the Scale stage's and
+    the nuggets') read and work on several files at once, settings.n_jobs shared between the
+    files and each one's create_dn, and send their events and show their warnings in file order
+    on this thread, so every output is the same whatever n_jobs; check, a backend's cancel check,
+    which raises to stop the run, is also asked before each file a pass reads and, with files at
+    once, while the pass waits for one, so a cancel takes without waiting for the next event.
+    memory_share is the part of the memory free the files at once may fill in each pass:
+    FLOW_MEMORY_SHARE for a run on its own, as the command runs; a backend that runs several
+    runs at once gives each its part of that, so together they stay within it. It sets only
+    how many files run at once, so it changes no output.
+    The result's cofactor is the Cofactor used, for state.write_run. With row_filters,
+    selection.csv counts the cells that pass them, so it is written after the nuggets are made.
     The settings, that chosen gives one choice per sample and that groups names one group per
     sample are checked before anything is read or written: a backend calls this without the
     CLI's checks, and a short chosen would drop its missing files from the tables without a
     word."""
+    if not 0 < memory_share <= 1:  # NaN fails too
+        raise ValueError(f"memory_share is {memory_share}; give a share above 0 and up to 1")
     settings.check()
     if not samples:
         raise FlowError("no gated files to cluster")
@@ -191,7 +206,15 @@ def cluster_stage(
     channels, labels = resolve_channels(samples, settings)
     if settings.channels is None:  # the run chose them, so it leaves out what it can't cluster
         channels, labels = finite_channels(
-            samples, chosen, channels, labels, settings, read=read, on_event=on_event
+            samples,
+            chosen,
+            channels,
+            labels,
+            settings,
+            read=read,
+            on_event=on_event,
+            check=check,
+            memory_share=memory_share,
         )
     warn_stain_differences(samples, channels)
     selection = selection_table(samples, chosen)
@@ -205,14 +228,32 @@ def cluster_stage(
     emit(StageEvent("select", None, n, table, {"selection": selection}))
 
     def tally():
-        return negative_tally(samples, chosen, channels, settings, read=read, on_event=emit)
+        return negative_tally(
+            samples,
+            chosen,
+            channels,
+            settings,
+            read=read,
+            on_event=emit,
+            check=check,
+            memory_share=memory_share,
+        )
 
     cofactor = resolve_cofactor(settings.cofactor, tally)
     settings = replace(settings, cofactor=cofactor.applied)  # every step after takes the numbers
     emit(_transform_event(cofactor, labels, n))
     scaling = None
     if settings.standardize:
-        scaling = pooled_scaling(samples, chosen, channels, settings, read=read, on_event=emit)
+        scaling = pooled_scaling(
+            samples,
+            chosen,
+            channels,
+            settings,
+            read=read,
+            on_event=emit,
+            check=check,
+            memory_share=memory_share,
+        )
     emit(_scale_event(scaling, labels, n))
     filtered, cells = {}, {}
     kept = make_nuggets(
@@ -225,6 +266,8 @@ def cluster_stage(
         filtered=filtered,
         cells=cells,
         scaling=scaling,
+        check=check,
+        memory_share=memory_share,
     )
     if settings.row_filters:
         selection = selection_table(samples, chosen, filtered)
