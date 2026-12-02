@@ -255,15 +255,23 @@ def test_a_later_failure_waits_for_every_file_before_it():
 def test_a_failure_stops_the_files_after_it_at_their_checkpoint():
     """Files above a failure the run has seen are told to stop, so they don't go on to their
     create_dn; files below it carry on, as the run needs them. File 1 fails once file 2 has
-    started, so file 2 is running when the failure is seen."""
+    started, so file 2 is running when the failure is seen. File 2 waits up to 5 s to be told
+    and notes what it was told before file 0 may go on, so the test needs no timer and holds on
+    a slow runner, and file 0, which the run still needs, can't end the run first."""
     gate, seen, two = threading.Event(), {}, threading.Event()
 
     def slow(i):
         def run(stop):
             if i == 2:
                 two.set()
-            gate.wait(5)
-            seen[i] = stop()
+                deadline = time.monotonic() + 5
+                while not stop() and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                seen[i] = stop()
+                gate.set()
+            else:
+                gate.wait(10)
+                seen[i] = stop()
             if seen[i]:
                 raise perfile.Abandoned
             return i
@@ -274,7 +282,6 @@ def test_a_failure_stops_the_files_after_it_at_their_checkpoint():
         two.wait(5)
         raise ValueError("file 1")
 
-    threading.Timer(0.4, gate.set).start()
     got = []
     with pytest.raises(ValueError, match="file 1"):
         got.extend(perfile.ordered_results([slow(0), fail, slow(2)], 3))
