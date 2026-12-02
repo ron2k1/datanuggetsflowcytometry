@@ -229,10 +229,23 @@ def _timed(started, i, sleep=0.0, error=None):
 
 def test_the_lowest_failing_job_error_wins():
     """File 3 fails at once and file 1 later: the run hands over file 0, then raises file 1's
-    own error, as one at a time would, and starts nothing above the first failure it sees."""
+    own error, as one at a time would, and starts nothing above the first failure it sees.
+    File 0 ends only once file 3's thread has, so file 3 has failed before file 0 frees a slot,
+    on a runner of any speed."""
     started, got = [], []
     late, early = FlowError("a {param}", "seed"), FlowError("b {param}", "dn_num2")
-    jobs = [_timed(started, 0, 0.1), _timed(started, 1, 0.3, late), _timed(started, 2, 0.4)]
+    three = f"{FLOW_THREAD_PREFIX}_3"
+
+    def first(stop):
+        started.append(0)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and (
+            3 not in started or any(t.name == three for t in threading.enumerate())
+        ):
+            time.sleep(0.01)
+        return 0
+
+    jobs = [first, _timed(started, 1, 0.3, late), _timed(started, 2, 0.4)]
     jobs += [_timed(started, 3, 0.0, early), *(_timed(started, i) for i in range(4, 8))]
     with pytest.raises(FlowError) as e:
         got.extend(perfile.ordered_results(jobs, 4))
