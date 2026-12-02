@@ -185,15 +185,29 @@ jobs:
           test "$(inspect '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$COMMIT"
           test "$(inspect '{{index .Config.Labels "org.opencontainers.image.licenses"}}')" = GPL-2.0-only
           echo "pulled $ARCH image of $VERSION"
+      - name: No bundled datasets
+        run: |
+          docker run --rm "$REF" sh -euc '
+            test ! -e /app/app/demo
+            test ! -e /app/app/web/fixtures
+            test -z "$(find /data -mindepth 1)"
+            test -z "$(find /app -type f \( -iname "*.fcs" -o -iname "*.npz" \))"'
+      # The image ships no datasets, so the smoke test uploads the four PBMC files that
+      # app/demo/manifest.json lists, fetched and sha256-checked here on the runner.
+      - name: The smoke test's FCS files
+        run: |
+          mkdir -p tmp/image-smoke
+          cp app/demo/manifest.json tmp/image-smoke/manifest.json
+          python3 app/scripts/fetch_demos.py --demo-dir tmp/image-smoke
       - name: Local mode
         run: |
           docker run -d --name dn-local -p 127.0.0.1:8000:8000 -v dn-smoke-data:/data "$REF"
-          python3 app/scripts/smoke.py --base-url http://127.0.0.1:8000 --mode local
+          python3 app/scripts/smoke.py --base-url http://127.0.0.1:8000 --mode local --fcs tmp/image-smoke/data/*.fcs
       - name: Trial mode
         run: |
           docker run -d --name dn-trial -p 127.0.0.1:8001:8000 \
             -e DN_MODE=trial -e DN_COOKIE_SECURE=0 "$REF"
-          python3 app/scripts/smoke.py --base-url http://127.0.0.1:8001 --mode trial
+          python3 app/scripts/smoke.py --base-url http://127.0.0.1:8001 --mode trial --fcs tmp/image-smoke/data/*.fcs
       - name: Container logs
         if: always()
         run: |

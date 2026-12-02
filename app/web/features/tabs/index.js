@@ -9,7 +9,7 @@ import { viewFor } from '../../shared/views.js';
 
 const render = () => emit(EV.render);
 // The kinds of tab that show one run; a plot's clone keys too, since idOf drops the ~n.
-const RUN_TABS = new Set(['plot', 'compare', 'cluster', 'files', 'record']);
+const RUN_TABS = new Set(['plot', 'compare', 'cluster', 'files', 'record', 'report', 'cellrows']);
 
 function label(key) {
   const v = viewFor(kindOf(key));
@@ -90,6 +90,8 @@ function buildNewTabMenu(m) {
     ...runs.map(r => mi('compare', `Compare samples: ${r.id}`, { run: open(`compare:${r.id}`) })),
     // A run's box plots open on the cluster they showed last, or its first.
     ...runs.map(r => mi('boxes', `Box plots: ${r.id}`, { run: open(`cluster:${r.id}`) })),
+    // A run's reports: the builder and the PDFs made (features/report).
+    ...runs.map(r => mi('report', `Reports: ${r.id}`, { run: open(`report:${r.id}`) })),
     el('hr'), mi('upload', 'Upload files…', { hint: 'FCS', run: () => emit(EV.filesPick) }),
     mi('start', 'Start', { run: open('start') }), mi('local', 'Run it locally', { run: open('local') }));
 }

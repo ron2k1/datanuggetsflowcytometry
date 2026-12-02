@@ -1,4 +1,5 @@
-// Start: the steps, a drop zone (files go to the uploader by event), demo data and runs.
+// Start: the steps, a drop zone (files go to the uploader by event), demo data when the server
+// has a demo it can load (the Docker image has none), and runs.
 import { el, docHead, toast } from '../../shared/dom.js';
 import { svg } from '../../shared/icons.js';
 import { fmtBytes, fmtInt, fmtDate } from '../../shared/format.js';
@@ -71,12 +72,11 @@ function demoCard(d) {
 function renderStart(body) {
   const cfg = S.config || {};
   const dz = dropzone();
-  const demoBox = el('div', { class: 'demo-list' }, el('div', { class: 'muted', text: 'Loading demo data…' }));
+  const demoBox = el('div');
   demos().then(ds => {
-    // A server that still offers CSV demos lists them too; only the FCS ones load into this app.
-    const fcs = ds.filter(d => d.kind === 'fcs');
-    demoBox.replaceChildren(...(fcs.length ? fcs.map(demoCard) : [el('div', { class: 'muted', text: 'No demo data on this server.' })]));
-  }, e => demoBox.replaceChildren(el('div', { class: 'note err', text: e.message })));
+    const fcs = ds.filter(d => d.kind === 'fcs' && d.available);
+    if (fcs.length) demoBox.replaceChildren(el('h3', { text: 'Demo data' }), el('div', { class: 'demo-list' }, ...fcs.map(demoCard)));
+  }, e => activity(`Demo data: ${e.message}`));
   // Each entry opens a plot, so only finished runs are listed, as in the new-tab menu.
   const runs = flowRuns().filter(r => r.status === 'done');
   const runList = el('div', { class: 'run-list' }, ...(runs.length ? runs.map(r => el('button', { type: 'button', class: 'run-item', onclick: () => openTab(`plot:${r.id}`) },
@@ -88,7 +88,7 @@ function renderStart(body) {
     el('div', { class: 'callout' + (cfg.mode === 'local' ? ' info' : ''), text: cfg.storage_note || '' }),
     FIXTURES ? el('div', { class: 'callout info', style: 'margin-top:8px', text: 'Fixture mode: every screen reads recorded API responses from real datanuggets runs on public data. Files you pick are read in this tab only and never sent.' }) : null,
     el('div', { class: 'start-grid', style: 'margin-top:16px' },
-      el('div', {}, el('h3', { text: 'Your files' }), dz.node, el('h3', { text: 'Demo data' }), demoBox),
+      el('div', {}, el('h3', { text: 'Your files' }), dz.node, demoBox),
       el('div', {}, el('h3', { text: 'Runs' }), runList,
         el('h3', { text: 'Run it locally' }),
         el('div', { class: 'card pad' }, el('div', { class: 'note', style: 'margin-top:0', text: 'The same app runs on your own computer with Docker, with no size limits and files kept on your disk.' }),

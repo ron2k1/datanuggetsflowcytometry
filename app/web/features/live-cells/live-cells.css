@@ -1,4 +1,4 @@
-/* Live cells: a dropdown per row, "Add a channel", one histogram card per row, and the counts table. */
+/* Live cells: a marker dropdown per row, "Add a channel", one histogram card per row, and the counts table. */
 .lc-pick { grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); margin-bottom: 10px; }
 .lc-row-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .lc-row-head .linkbtn { font-size: 11.5px; font-weight: 400; }
@@ -14,7 +14,8 @@
 .lc-chan { padding: 12px; min-width: 0; }
 .lc-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; margin-bottom: 8px; }
 .lc-name { font-weight: 600; font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
-.lc-role { display: block; font: 500 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--fg-3); margin-bottom: 2px; }
+/* Under a card's name (the row's marker), the channel's $PnN. */
+.lc-pnn { display: block; font: 400 11px var(--mono); color: var(--fg-3); margin-top: 2px; }
 .lc-chart { position: relative; height: 230px; background: var(--plot-bg); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .lc-chart > div { position: absolute; inset: 0; }
 /* The plot area takes a click to place the line (Plotly's own cursor rule has three classes). */
@@ -27,6 +28,8 @@
 .lc-counts { margin-top: 6px; }
 .lc-counts.pending .tbl-wrap { opacity: .55; }
 .lc-echo { font: 11.5px var(--mono); color: var(--fg); margin: 0 0 8px; overflow-wrap: anywhere; }
+/* Under the filters counted, by row name, the package's echo of them by $PnN. */
+.lc-spec { display: block; color: var(--fg-3); margin-top: 2px; }
 .lc-left { margin-left: 8px; padding: 1px 6px; border: 1px solid var(--warn); border-radius: 4px; font: 600 10px var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--warn); }
 .tbl tr.lc-total td { font-weight: 600; border-top: 1px solid var(--line); }
 

@@ -54,6 +54,11 @@ export function stainText(stains, sep = '; ') {
 // The dataset with the most files, the earliest on a tie: the one the others' diffs are against.
 export const largest = ds => ds.reduce((m, d) => (!m || d.files.length > m.files.length ? d : m), null);
 
+// The notes an upload's tab and a dataset's tab show on dataset d: what it lacks or adds against
+// base, the dataset with the most files, and where its files' stains differ; '' for none.
+export const diffNote = (d, base) => (d.diff ? `Compared with ${base.name}, the dataset with the most files, it ${d.diff}.` : '');
+export const stainNote = d => (d.stains.length ? `Stains differ between this dataset's files: ${stainText(d.stains)}. One stain can be spelled two ways; check these name the same markers.` : '');
+
 /**
  * The datasets of uploads, ordered by their first upload: {key, channels, files (in upload
  * order), name (the name given to its channel set in named, else "Dataset N" by that order),

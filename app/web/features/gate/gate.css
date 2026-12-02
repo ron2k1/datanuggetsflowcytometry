@@ -5,6 +5,9 @@
 .gate-files-head > span:first-child { font-weight: 500; }
 .gate-files-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; font-size: 12px; }
 .gate-files .note { margin-top: 0; }
+/* on a dataset's tab: the files in columns, each with its events and size */
+.gate-files .checks.gate-files-all { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.gate-files-all .check { min-width: 0; overflow-wrap: anywhere; }
 
 /* The gate figure tab: the PNG on paper, fitted or at actual size. */
 .img-stage { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); display: grid; place-items: center; padding: 16px; }

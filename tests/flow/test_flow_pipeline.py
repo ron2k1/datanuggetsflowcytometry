@@ -649,6 +649,7 @@ def test_stage_events_carry_the_cli_lines(tmp_path):
         ("transform", None),
         ("scale", 1),
         ("scale", None),
+        ("nuggets", None),
         ("nuggets", 1),
         ("cluster", None),
         ("figures", None),
@@ -662,12 +663,14 @@ def test_stage_events_carry_the_cli_lines(tmp_path):
     assert events[5].message.startswith(
         "Scale: every channel to mean 0 and SD 1, pooled over 1 files' 2,292 cells\n"
     )
-    assert events[6].message == f"File 1, 202.fcs: 2,292 cells, {run.kept[0].dn.n_nuggets} nuggets"
-    assert events[7].message.startswith(
+    # the nuggets pass first says how it runs the files, with nothing to print
+    assert (events[6].message, events[6].data) == ("", {"files": 1, "at_once": 1, "n_jobs": 1})
+    assert events[7].message == f"File 1, 202.fcs: 2,292 cells, {run.kept[0].dn.n_nuggets} nuggets"
+    assert events[8].message.startswith(
         "\nPercent of each file's kept cells in each cluster:\n"
         "(columns are file numbers; selection.csv names the files)\nfile_number"
     )
-    assert (events[8].message, events[8].data) == ("", {})  # no t-SNE, so the figures next
+    assert (events[9].message, events[9].data) == ("", {})  # no t-SNE, so the figures next
 
 
 def _record_fits(monkeypatch, seen):

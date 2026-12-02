@@ -17,7 +17,12 @@ import pytest
 WEB = Path(__file__).resolve().parents[1] / "web"
 FIX = WEB / "fixtures"
 NODE = shutil.which("node")
-MODULES = ("shared/config.js", "features/cluster-panel/stats.js")
+MODULES = (
+    "shared/config.js",
+    "shared/format.js",
+    "shared/cells.js",
+    "features/cluster-panel/stats.js",
+)
 pytestmark = pytest.mark.skipif(NODE is None, reason="node isn't installed")
 
 QS = [0, 0.1, 0.25, 0.5, 0.75, 0.9, 1]

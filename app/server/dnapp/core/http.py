@@ -154,16 +154,16 @@ def _is_number(cell: str) -> bool:
     return True
 
 
+def safe_cell(c: str) -> str:
+    """The cell prefixed with ' when it starts like a formula, numbers excepted."""
+    return "'" + c if c.startswith(CSV_INJECTION_PREFIXES) and not _is_number(c) else c
+
+
 def safe_csv(path: Path) -> bytes:
     """The CSV with every cell that starts like a formula prefixed with ', numbers excepted."""
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
     with path.open(encoding="utf-8", newline="") as f:
         for row in csv.reader(f):
-            writer.writerow(
-                [
-                    "'" + c if c.startswith(CSV_INJECTION_PREFIXES) and not _is_number(c) else c
-                    for c in row
-                ]
-            )
+            writer.writerow([safe_cell(c) for c in row])
     return out.getvalue().encode("utf-8")

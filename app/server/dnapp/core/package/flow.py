@@ -126,10 +126,27 @@ def start_run(out: Path) -> None:
     state.begin(out)
 
 
-def cluster_stage(samples, chosen: list[list[int]], out: Path, settings, *, on_event: Callable):
+def cluster_stage(
+    samples,
+    chosen: list[list[int]],
+    out: Path,
+    settings,
+    *,
+    on_event: Callable,
+    check: Callable[[], None] | None = None,
+    jobs_at_once: int = 1,
+):
+    """The package's cluster stage. Its passes over the files read several at once (settings'
+    n_jobs shared between them), so check, the job's cancel check, is also asked before each
+    file a pass reads and, with files at once, while it waits for one, not only at each
+    event. The server runs up to jobs_at_once jobs at once (its workers), so the files at once
+    of each hold at most the package's FLOW_MEMORY_SHARE over that many of the memory free:
+    together they stay within the share one run has, and the outputs are the same bits."""
+    from datanuggets_flow._defaults import FLOW_MEMORY_SHARE
     from datanuggets_flow.pipeline import cluster_stage as stage
 
-    return stage(samples, chosen, out, settings, on_event=on_event)
+    share = FLOW_MEMORY_SHARE / max(1, jobs_at_once)
+    return stage(samples, chosen, out, settings, on_event=on_event, check=check, memory_share=share)
 
 
 def write_run(
@@ -169,3 +186,91 @@ def finish_run(out: Path) -> None:
     from datanuggets_flow import state
 
     state.finish(out)
+
+
+# ---- a run's files, read back (features/cellrows) ----------------------------------------
+
+GATE_ENTRY_KEYS = ("number", "name", "size", "sha256", "n_events", "pnn", "pns")
+
+
+def gate_entries(folder: Path) -> list[dict]:
+    """gates.json's files, in gate order, as dicts of number, name, size, sha256, n_events, pnn
+    and pns (keys of datanuggets_flow.state.ENTRY_KEYS, less the path and the gating numbers).
+    Raises OSError or ValueError when gates.json can't be read or lacks one of them."""
+    import json
+
+    from datanuggets_flow.state import ENTRY_KEYS
+
+    keys = [k for k in ENTRY_KEYS if k in GATE_ENTRY_KEYS]
+    record = json.loads((folder / "gates.json").read_text(encoding="utf-8"))
+    try:
+        return [{k: f[k] for k in keys} for f in record["files"]]
+    except (KeyError, TypeError) as e:
+        raise ValueError(f"gates.json has no {e}") from None
+
+
+def file_check(path: Path, size: int, sha256: str) -> str:
+    """'match', 'missing', 'size' or 'sha256': the package's own check that a recorded file is
+    the one it read (state.check_identity, what load_gates asks of every gated file), as a word,
+    so the caller can name the file by its upload rather than by its path."""
+    from datanuggets_flow.exceptions import FlowError
+    from datanuggets_flow.state import check_identity
+
+    if not path.is_file():
+        return "missing"
+    if path.stat().st_size != size:
+        return "size"
+    try:
+        check_identity({"path": path, "number": 0, "size": size, "sha256": sha256})
+    except FlowError:
+        return "sha256"
+    return "match"
+
+
+def fcs_header(path: Path) -> dict:
+    """What a file's TEXT segment says about the values flowio's preprocess gives (no event is
+    read): its $FIL, whether it has a spillover matrix, and for each channel in order a note
+    where preprocess changes the value the DATA segment holds (a $PnE log scale decoded, a $PnG
+    gain divided out, a Time channel times $TIMESTEP), or None where it changes nothing."""
+    import flowio
+
+    fd = flowio.FlowData(str(path), only_text=True)
+    text = {str(k).lower().lstrip("$"): str(v).strip() for k, v in fd.text.items()}
+    step = text.get("timestep", "")
+    notes: list[str | None] = []
+    for k in sorted(fd.channels):  # flowio's own parse, in the order as_array does it
+        said = []
+        if k - 1 == fd.time_index and step and float(step) != 1.0:
+            said.append(f"times $TIMESTEP {step}")
+        if fd.channels[k]["pne"][0] > 0:
+            said.append(f"$P{k}E {text.get(f'p{k}e')}: stored on a log scale, decoded to linear")
+        if fd.channels[k]["png"] not in (0, 1.0):
+            said.append(f"divided by $P{k}G {text.get(f'p{k}g')}")
+        notes.append("; ".join(said) or None)
+    spill = text.get("spillover") or text.get("spill") or ""
+    return {"fil": text.get("fil") or None, "spillover": bool(spill), "notes": notes}
+
+
+def center_method(settings: Mapping) -> str:
+    """The center method a run's settings say its nuggets took, as the package loads them: a
+    record from before the method was recorded loads as "mean"."""
+    from datanuggets_flow.settings import ClusterSettings
+
+    try:
+        return str(ClusterSettings.from_dict(dict(settings)).center_method)
+    except Exception:  # noqa: BLE001  a record the package can't load: say what it names
+        return str(settings.get("center_method") or "mean")
+
+
+def read_memory(
+    n_events: int, n_channels: int, rows: int, readers: int = 1
+) -> tuple[int, int | None]:
+    """(bytes, budget): the memory reading one file holds at its peak, as the package estimates a
+    run's read (FLOW_READ_PEAK times its float64 events, and the rows taken from them), and this
+    read's part of the memory free now: the package's FLOW_MEMORY_SHARE over readers, the reads
+    and jobs that may plan on that memory at once (None where the free memory can't be read)."""
+    from datanuggets_flow._defaults import FLOW_MEMORY_SHARE, FLOW_READ_PEAK
+    from datanuggets_flow._pipeline.perfile import memory_budget
+
+    need = FLOW_READ_PEAK * n_events * n_channels * 8 + 3 * rows * n_channels * 8
+    return int(need), memory_budget(FLOW_MEMORY_SHARE / max(1, readers))

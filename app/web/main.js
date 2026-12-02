@@ -11,6 +11,7 @@ import * as tabs from './features/tabs/index.js';
 import * as shell from './features/shell/index.js';
 import * as terminal from './features/terminal/index.js';
 import * as upload from './features/upload/index.js';
+import * as dataset from './features/dataset/index.js';
 import * as jobs from './features/jobs/index.js';
 import * as start from './features/start/index.js';
 import * as runLocally from './features/run-locally/index.js';
@@ -23,8 +24,10 @@ import * as clusterPanel from './features/cluster-panel/index.js';
 import * as compare from './features/compare/index.js';
 import * as files from './features/files/index.js';
 import * as record from './features/record/index.js';
+import * as cellRows from './features/cell-rows/index.js';
+import * as report from './features/report/index.js';
 
-const FEATURES = [theme, explorer, tabs, shell, terminal, upload, jobs, start, runLocally, gate, populationPicker, liveCells, plot, legend, clusterPanel, compare, files, record];
+const FEATURES = [theme, explorer, tabs, shell, terminal, upload, dataset, jobs, start, runLocally, gate, populationPicker, liveCells, plot, legend, clusterPanel, compare, files, record, cellRows, report];
 
 async function boot() {
   FEATURES.forEach(f => f.mount());

@@ -9,15 +9,12 @@
 !src/
 !app/pyproject.toml
 !app/uv.lock
-!app/demo/
-!app/scripts/fetch_demos.py
 !app/scripts/list_licenses.py
 !app/server/
 !app/web/
 
 # Inside what is let in: the page's offline fixtures and the tools that build them are for
 # development only, so the image never serves them. Tests, caches and data files stay out too.
-# The PBMC FCS files are fetched and sha256-checked by the build, so local copies stay out.
 app/web/fixtures
 app/web/tools
 **/tests
@@ -29,4 +26,3 @@ app/web/tools
 **/*.egg-info
 **/*.fcs
 **/*.npz
-app/demo/data/*.part

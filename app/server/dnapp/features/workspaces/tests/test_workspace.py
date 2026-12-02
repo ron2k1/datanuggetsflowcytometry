@@ -8,7 +8,7 @@ import pytest
 from testkit import API, assert_error, upload, watch
 
 WS_KEYS = {"mode", "created", "idle_expires_at", "expires_at"}
-WS_KEYS |= {"uploads", "gates", "runs", "jobs", "datasets"}  # a list per record kind
+WS_KEYS |= {"uploads", "gates", "runs", "jobs", "datasets", "reports"}  # a list per record kind
 
 
 def _cookie_header(r) -> str:

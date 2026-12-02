@@ -6,7 +6,8 @@ and the cells a run samples for the plot stop at 5,000 per file and 200,000 in a
 cells view takes 8 to 512 bins and keeps 8 sets per gate, dropping the oldest finished one for a
 new one. A workspace keeps at most 100 dataset names, each at most 60 characters (contract section
 3.3). Every upload and run is a file in a Docker volume on your disk, and nothing is sent
-anywhere.
+anywhere. The image ships no datasets: a new workspace starts empty, and you upload your own FCS
+files.
 
 ## Run it
 
@@ -44,10 +45,8 @@ docker run --rm -p 127.0.0.1:8000:8000 -v datanuggets-data:/data datanuggets-flo
 
 From a clone, `docker build -t datanuggets-flow .` builds the checkout you have.
 
-The build downloads the PBMC demo files from Zenodo and checks each one's sha256, so the build
-fails rather than ship a changed file. The build needs internet access for those files and for
-the Python wheels. Running the app does not: the page and Plotly are served from the image, so
-it works offline.
+The build needs internet access for the Python wheels. It downloads no datasets. Running the app
+does not need the network: the page and Plotly are served from the image, so it works offline.
 
 ### With Docker Compose
 
@@ -68,7 +67,7 @@ The image keeps everything under `/data`, which is a volume:
 
 | Path in the container | Holds |
 |---|---|
-| `/data/ws/local/uploads/` | the files you uploaded or loaded from a demo |
+| `/data/ws/local/uploads/` | the files you uploaded |
 | `/data/ws/local/gates/` | flow gating results |
 | `/data/ws/local/runs/` | each run's folder: the CSV tables, figures and `run.json` that the `datanuggets-flow` command writes |
 | `/data/ws/local/jobs/` | one JSON record and log per job |
@@ -102,9 +101,10 @@ All settings are environment variables (`-e NAME=value` on `docker run`, or `env
 | `HOST` | `0.0.0.0` | bind address inside the container |
 | `PORT` | `8000` | port inside the container; publish it with `-p <host port>:8000` |
 | `DN_DATA_DIR` | `/data` | workspaces and job files |
-| `DN_WEB_DIR`, `DN_DEMO_DIR` | `/app/app/web`, `/app/app/demo` | the page and the demo files in the image |
-| `DN_WORKERS` | local: min(2, CPUs); trial: 1 | jobs that run at the same time |
-| `DN_JOBS` | local: -1 (all cores); trial: 1 | parallel jobs inside one analysis |
+| `DN_WEB_DIR` | `/app/app/web` | the page in the image |
+| `DN_DEMO_DIR` | `/app/app/demo` | the folder the app reads demos from. The image has no such folder, so the app lists no demos |
+| `DN_WORKERS` | local: min(2, CPUs); trial: 1 | jobs that run at the same time; each flow job's files at once plan within 80% / `DN_WORKERS` of the memory free |
+| `DN_JOBS` | local: -1 (all cores); trial: 1 | cores one analysis uses: the files it reads and makes into nuggets at once, and their `create_dn` and the clustering (the CLI's `--jobs`) |
 | `DN_COOKIE_SECURE` | `0` | `1` adds `Secure` to the trial cookie (set it behind HTTPS) |
 | `DN_TRUST_PROXY` | `0` | `1` takes the client address from `X-Real-IP` (only behind a proxy you run) |
 | `DN_DOCKER_COMMAND` | the image command above, at this version | the run command "Run it locally" shows |
@@ -154,16 +154,17 @@ you know the proxy's. Set `DN_ALLOWED_HOSTS` to that name to refuse the others.
 
 ## Demo data
 
-The demos list in the app comes from `app/demo/manifest.json`, and each demo's card shows its
-license, source and attribution from there:
+The image ships no datasets. The repository lists one demo in `app/demo/manifest.json`, for
+development and for CI's smoke test. The app offers it only when it runs from a checkout outside
+Docker with the files fetched, and the demo's card then shows its license, source and
+attribution from there:
 
 | Demo | Size | License and source |
 |---|---|---|
 | PBMC spectral flow | 4 FCS files (190, 193, 199, 223), 193,293 events | CC BY 4.0. Stefanie Kreutmair and Susanne Unger (2026), *Flow cytometry data of PBMC of critically ill, mechanically ventilated patients* (V1), Zenodo, [doi:10.5281/zenodo.22079206](https://doi.org/10.5281/zenodo.22079206). The files are unmodified, and their use does not imply endorsement. |
 
-The FCS files are not in the repository. They are downloaded when the image is built, by
-`app/scripts/fetch_demos.py`, which checks each file's size and sha256 against the manifest. To
-get them for a run outside Docker:
+The FCS files are not in the repository or in the image. `app/scripts/fetch_demos.py` downloads
+them and checks each file's size and sha256 against the manifest:
 
 ```sh
 python app/scripts/fetch_demos.py            # fetch what is missing, check everything
@@ -225,11 +226,13 @@ repository and `GPL-2.0-only`. `docker inspect` shows them.
 touches the app, the package or the Docker files. It builds natively on an amd64 runner and on an arm64 runner, and both jobs must pass. Each runs the
 container in local mode and in trial mode, and `app/scripts/smoke.py` (standard library only)
 checks each one. The checks cover health, config, the page's security headers, the trial cookie,
-loading the PBMC demo, gating its files, a small flow run from that gate to completion, the run's
-plot and cells payloads, its files list, one of its files and its zip. The workflow also checks
-the image's settings and labels and the license list. It checks that the page's development
-fixtures and tests are not in the image, and that the image built with no `.dockerignore`, as a
-build from a git URL is, holds the same files. It checks that local mode answers 400 to a
+an empty workspace with no demos, uploading the four PBMC files that the workflow fetched onto the
+runner, gating them, a small flow run from that gate to completion, the run's plot and cells
+payloads, its files list, one of its files and its zip. The workflow also checks the image's
+settings and labels and the license list. It checks that the page's development fixtures, the
+tests, the demo folder and any FCS or NPZ file under `/app` are not in the image and that `/data` is empty,
+and that the image built with no `.dockerignore`, as a build from a git URL is, holds the same
+files. It checks that local mode answers 400 to a
 foreign `Host` name. It restarts the local container on the same volume and checks that the
 gate and the run are still there, then starts trial mode on that volume and checks that the
 local runs survive. That workflow pushes nothing to a registry. The release workflow runs it
@@ -240,7 +243,8 @@ the version in `pyproject.toml`, on a commit that is already on `main`, starts t
 workflow, and once that version is on PyPI it runs `image.yml`. That builds the image for
 linux/amd64 and linux/arm64, with provenance and an SBOM attached. It pushes the image to
 `ghcr.io/ron2k1/datanuggets-flow` by digest, with no tag yet. The workflow pulls that digest back on
-an amd64 runner and on an arm64 runner and runs the same smoke test against each. Only when both
+an amd64 runner and on an arm64 runner, checks that it holds no datasets and runs the same smoke
+test against each. Only when both
 pass does it tag the image `<version>` and `sha-<commit>`, so a version you pull has passed the
 smoke test. `latest` moves to it as well when it is a final release above the version `latest`
 names in the registry at that moment. A version the registry already has is never moved to
@@ -252,11 +256,13 @@ Shipping an update is a release like any other. Bump the version in `pyproject.t
 People running the app get the update by running the command above with the new version, and
 their volume keeps their files.
 
-To run the same smoke test against any running copy:
+To run the same smoke test against another running copy, start that copy with an empty
+workspace and no demos: the image on a new volume, or, from a checkout, `DN_DATA_DIR` and
+`DN_DEMO_DIR` set to empty folders. Then name one or more FCS files of one panel on your machine:
 
 ```sh
-python app/scripts/smoke.py --base-url http://127.0.0.1:8000 --mode local
+python app/scripts/smoke.py --base-url http://127.0.0.1:8000 --mode local --fcs path/to/a.fcs path/to/b.fcs
 ```
 
-It loads the PBMC demo, so a copy run from a checkout rather than the image needs the FCS files
-from `app/scripts/fetch_demos.py` first (see [Demo data](#demo-data)).
+The test uploads those files, gates them and runs a flow on them, so don't point it at a
+workspace that holds your own files. CI uses the four PBMC files of [Demo data](#demo-data).

@@ -93,7 +93,7 @@ def read_fcs(path) -> tuple[np.ndarray, list[str], list[str]]:
         if np.abs(s - np.eye(m)).max() > FLOW_SPILL_TOL:
             warnings.warn(
                 f"{Path(path).name} has a compensation matrix, but its events are clustered as "
-                "stored, uncompensated",
+                "stored, with no compensation applied",
                 DataNuggetWarning,
                 stacklevel=2,
             )

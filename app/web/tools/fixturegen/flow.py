@@ -13,7 +13,7 @@ from datanuggets.projection import component_signs
 from datanuggets_flow.compare import group_markers, group_summary
 from datanuggets_flow.pipeline import read_fcs
 
-from dnapp.features.plot.service import flow_transform
+from dnapp.core.run_outputs import flow_transform
 
 from .colors import clusters_block
 from .common import CELLS, MAX_PCS, q, short, sig

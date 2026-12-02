@@ -7,7 +7,8 @@
 // Each box carries its numbers (numbers.js): median [Q1, Q3] beside it, a hover label over it,
 // its cell count in the key or its row, and a table under each box chart.
 import { el } from '../../shared/dom.js';
-import { fmtInt, fmtNum, fmtPct, hexA } from '../../shared/format.js';
+import { fmtInt, fmtNum, hexA } from '../../shared/format.js';
+import { share } from '../../shared/cells.js';
 import { BOX_MIN_CELLS } from '../../shared/config.js';
 import { plotTheme, baseLayout, groupColor, fileColor, PLOT_MONO } from '../../shared/plot-base.js';
 import { counts, cellWeights, boxes, level } from './stats.js';
@@ -24,7 +25,6 @@ const LABEL = { size: 9.5, em: 0.6 };   // the column beside the boxes: font px,
 // name leaves room for the boxes and their label column; its hover and table row give it in full.
 const NAME_CHARS = 40;
 const clip = s => (s.length > NAME_CHARS ? s.slice(0, NAME_CHARS - 1) + '…' : s);
-const share = (a, b) => (b ? fmtPct((100 * a) / b) : '–');
 const axis = (T, title, extra = {}) => ({ title: { text: title, font: { size: 11, color: T.fg2 } }, gridcolor: T.grid, linecolor: T.line, color: T.fg3, tickfont: { size: 10 }, automargin: true, zeroline: false, fixedrange: true, ...extra });
 // Rows by position, top to bottom, so two markers with one short name keep a box each.
 const rows = (T, labels) => axis(T, '', { tickvals: labels.map((_, i) => i), ticktext: labels, autorange: 'reversed', showgrid: false, title: null });
@@ -49,14 +49,24 @@ const hoverTrace = items => ({
   type: 'scatter', mode: 'markers', ...hoverPoints(items), showlegend: false,
   marker: { size: 8, color: 'rgba(0,0,0,0)' }, hovertemplate: '%{text}<extra></extra>',
 });
-// The median [Q1, Q3] column in the right margin, one label per box of items [{ y, s, ink }],
-// and the margin that holds the longest in the plot's monospace font.
-function labelColumn(items) {
+// The median [Q1, Q3] column in the right margin, headed with what it holds above the plot area:
+// one label per box of items [{ y, s, ink }], and the margin that holds the longest line, head
+// included, in the plot's monospace font.
+const COLUMN_HEAD = 'Median [Q1, Q3]';
+// The one-marker chart's head over its row names, which end in their cells and the sampled cells
+// behind their box in brackets: the words once here rather than in every name, so a narrow chart
+// keeps room for its boxes.
+const ROWS_HEAD = 'Name (cells · sampled)';
+const rowsHead = T => ({ xref: 'paper', x: 0, xanchor: 'right', xshift: -3, yref: 'paper', y: 1, yanchor: 'bottom', yshift: 4,
+  text: ROWS_HEAD, showarrow: false, font: { size: LABEL.size, color: T.fg2 } });
+function labelColumn(items, T) {
   const text = items.map(it => boxLabel(it.s));
+  const head = { xref: 'paper', x: 1, xanchor: 'left', xshift: 6, yref: 'paper', y: 1, yanchor: 'bottom', yshift: 4,
+    text: COLUMN_HEAD, showarrow: false, font: { family: PLOT_MONO, size: LABEL.size, color: T.fg2 } };
   return {
-    annotations: items.map((it, i) => ({ xref: 'paper', x: 1, xanchor: 'left', xshift: 6, yref: 'y', y: it.y, text: text[i],
-      showarrow: false, font: { family: PLOT_MONO, size: LABEL.size, color: it.ink } })),
-    r: 14 + Math.ceil(LABEL.em * LABEL.size * Math.max(0, ...text.map(t => t.length))),
+    annotations: [head, ...items.map((it, i) => ({ xref: 'paper', x: 1, xanchor: 'left', xshift: 6, yref: 'y', y: it.y, text: text[i],
+      showarrow: false, font: { family: PLOT_MONO, size: LABEL.size, color: it.ink } }))],
+    r: 14 + Math.ceil(LABEL.em * LABEL.size * Math.max(COLUMN_HEAD.length, ...text.map(t => t.length))),
   };
 }
 // A chart's numbers as a table: head, then rows whose first cell names the row. The name column
@@ -74,7 +84,7 @@ export function renderPanel(box, ctx) {
   const n = counts(P, c), colour = ctx.color(c);
   const charts = [];
   let dead = false;
-  const boxText = (name, s, k) => `${name}\n${quartiles(s)}, whiskers ${fmtNum(s.lo)} to ${fmtNum(s.hi)} · ${fmtInt(k)} sampled cells`;
+  const boxText = (name, s, k, cells) => `${name}\n${quartiles(s)}, whiskers ${fmtNum(s.lo)} to ${fmtNum(s.hi)} · ${fmtInt(cells)} cells · ${fmtInt(k)} sampled`;
   // The row under the pointer: a pair's boxes sit SHIFT either side of it.
   const rowOf = ev => { const p = ev && ev.points && ev.points[0]; return p && Number.isFinite(p.y) ? Math.round(p.y) : null; };
 
@@ -139,7 +149,7 @@ export function renderPanel(box, ctx) {
       : ctx.cellsWhy === 'none' ? 'This run sampled no cells (cells_per_file = 0), so it has no boxes.'
       : `The sampled cells did not load: ${ctx.cellsWhy}` })));
   } else if (sampled < BOX_MIN_CELLS) {
-    secs.push(sec2(el('div', { class: 'note', text: `${fmtInt(sampled)} sampled cells fall in cluster ${c}; a box needs ${BOX_MIN_CELLS}.` })));
+    secs.push(sec2(el('div', { class: 'note', text: `Cluster ${c} has ${fmtInt(n.cells)} cells, but only ${fmtInt(sampled)} of the sampled cells fall in it; a box needs ${BOX_MIN_CELLS}.` })));
   } else {
     if (!(st.boxMarker >= 0 && st.boxMarker < markers.length)) st.boxMarker = 0;
     const hasRest = B[0].rest != null;
@@ -148,10 +158,10 @@ export function renderPanel(box, ctx) {
     // whose cluster median leaves the rest's middle half.
     const all = chart(T => {
       const at = markers.flatMap(j => [
-        { y: j - (hasRest ? SHIFT : 0), s: B[j].all, ink: T.fg, hover: boxHover(`${ctx.label(j)}, cluster ${c}`, B[j].all, B[j].n) },
-        ...(hasRest ? [{ y: j + SHIFT, s: B[j].rest, ink: T.fg3, hover: boxHover(`${ctx.label(j)}, rest of the run`, B[j].rest, B[j].restN) }] : []),
+        { y: j - (hasRest ? SHIFT : 0), s: B[j].all, ink: T.fg, hover: boxHover(`${ctx.label(j)}, cluster ${c}`, B[j].all, B[j].n, n.cells) },
+        ...(hasRest ? [{ y: j + SHIFT, s: B[j].rest, ink: T.fg3, hover: boxHover(`${ctx.label(j)}, rest of the run`, B[j].rest, B[j].restN, n.total - n.cells) }] : []),
       ]);
-      const col = labelColumn(at);
+      const col = labelColumn(at, T);
       return {
         data: [
           boxTrace(markers.map(j => j - (hasRest ? SHIFT : 0)), B.map(b => b.all), colour, { width: hasRest ? NARROW : 0.6 }),
@@ -166,12 +176,13 @@ export function renderPanel(box, ctx) {
       const j = y == null ? st.boxMarker : y, b = B[j], lv = level(b.all, b.rest);
       return `${ctx.label(j)}${lv ? `: ${SAYS[lv]}` : ''}\nCluster ${c}: ${quartiles(b.all)}\nRest: ${b.rest ? quartiles(b.rest) : 'no box'}`;
     });
-    // n: the sampled cells behind every box of that kind, the same for each marker.
+    // The cluster's cells and the rest's, exact from the nugget weights as in the head; the
+    // sampled cells behind the boxes are in the note under the chart.
     const key = el('div', { class: 'cp-key' },
-      el('span', { class: 'ki' }, el('span', { class: 'kd', style: `background:${hexA(colour, 0.32)};border-color:${colour}` }), `Cluster ${c} · n = ${fmtInt(sampled)}`),
-      hasRest ? el('span', { class: 'ki' }, el('span', { class: 'kd hollow' }), `Rest of the run · n = ${fmtInt(restN)}`) : null);
+      el('span', { class: 'ki' }, el('span', { class: 'kd', style: `background:${hexA(colour, 0.32)};border-color:${colour}` }), `Cluster ${c} · ${fmtInt(n.cells)} cells`),
+      hasRest ? el('span', { class: 'ki' }, el('span', { class: 'kd hollow' }), `Rest of the run · ${fmtInt(n.total - n.cells)} cells`) : null);
     secs.push(sec2(key, all.box, numTable(MARKER_HEAD, markerRows(markers.map(tick), B)), el('div', { class: 'note', text:
-      `${fmtInt(sampled)} sampled cells in the cluster, ${fmtInt(restN)} in the rest, each counted as its file's kept over sampled cells. `
+      `${fmtInt(sampled)} sampled of the cluster's ${fmtInt(n.cells)} cells, ${fmtInt(restN)} sampled of the rest's ${fmtInt(n.total - n.cells)} cells, each counted as its file's kept over sampled cells. `
       + `Values: ${ctx.units}. Boxes are weighted quartiles; whiskers reach the last value within 1.5 IQR. Beside each box: its median [Q1, Q3]; hover a box for all its numbers. `
       + `${hasRest ? "↑ or ↓: the cluster's median is above the rest's upper quartile or below its lower one. " : `The rest has fewer than ${BOX_MIN_CELLS} sampled cells, so it has no box. `}`
       + `${ps.length ? `Click a marker to split it by ${unit} below.` : ''}` })));
@@ -179,34 +190,35 @@ export function renderPanel(box, ctx) {
     // 3. One marker for the cluster, each group (or file) in it, and the rest.
     if (ps.length) {
       // Its rows, top to bottom: the cluster, each group or file in it, the rest. Every row
-      // shows its sampled cells; s is null where too few fell there for a box.
+      // shows its cells, exact, and its sampled cells; s is null where too few fell there for a box.
       const oneRows = b => [
-        { label: `Cluster ${c}`, name: `Cluster ${c}, all ${unit}s`, s: b.all, n: b.n },
-        ...b.parts.map(p => ({ label: p.label, name: `${p.label} in cluster ${c}`, s: p.stats, n: p.n, part: p })),
-        ...(b.rest ? [{ label: 'Rest of the run', name: 'Rest of the run', s: b.rest, n: b.restN, rest: true }] : []),
+        { label: `Cluster ${c}`, name: `Cluster ${c}, all ${unit}s`, s: b.all, n: b.n, cells: n.cells },
+        ...b.parts.map((p, i) => ({ label: p.label, name: `${p.label} in cluster ${c}`, s: p.stats, n: p.n, cells: n.parts[i].count, part: p })),
+        ...(b.rest ? [{ label: 'Rest of the run', name: 'Rest of the run', s: b.rest, n: b.restN, cells: n.total - n.cells, rest: true }] : []),
       ];
       const one = chart(T => {
         const R = oneRows(B[st.boxMarker]);
-        const at = R.map((r, y) => ({ ...r, y, ink: r.rest ? T.fg3 : T.fg, hover: r.s ? boxHover(r.name, r.s, r.n) : '' })).filter(r => r.s);
-        const col = labelColumn(at);
+        const at = R.map((r, y) => ({ ...r, y, ink: r.rest ? T.fg3 : T.fg, hover: r.s ? boxHover(r.name, r.s, r.n, r.cells) : '' })).filter(r => r.s);
+        const col = labelColumn(at, T);
         return {
           data: [
             ...at.map(r => boxTrace([r.y], [r.s], r.rest ? T.fg3 : r.part ? partColor(T, r.part) : colour, { hollow: !!r.rest })),
             hoverTrace(at),
           ],
-          layout: { height: 30 + ROW * R.length, margin: { ...BOX_MARGIN, r: col.r }, annotations: col.annotations,
-            xaxis: axis(T, null), yaxis: rows(T, R.map(r => `${clip(r.label)} (${fmtInt(r.n)})`)) },
+          // t: room above the plot area for the heads of the label column and of the row names.
+          layout: { height: 44 + ROW * R.length, margin: { ...BOX_MARGIN, t: 20, r: col.r }, annotations: [...col.annotations, rowsHead(T)],
+            xaxis: axis(T, null), yaxis: rows(T, R.map(r => `${clip(r.label)} (${fmtInt(r.cells)} · ${fmtInt(r.n)})`)) },
         };
       }, '', y => {
         const R = oneRows(B[st.boxMarker]), r = y != null && R[y] && R[y].s ? R[y] : R[0];
-        return boxText(r.name, r.s, r.n);
+        return boxText(r.name, r.s, r.n, r.cells);
       });
       const oneTable = el('div');
       const fillTable = () => oneTable.replaceChildren(numTable(PART_HEAD, partRows(oneRows(B[st.boxMarker]))));
       const few = el('div', { class: 'note' });
       const fewText = () => {
         const out = B[st.boxMarker].parts.filter(p => !p.stats).map(p => p.label);
-        few.textContent = out.length ? `No box for ${out.join(', ')}: fewer than ${BOX_MIN_CELLS} sampled cells there (the count is in brackets).` : '';
+        few.textContent = out.length ? `No box for ${out.join(', ')}: fewer than ${BOX_MIN_CELLS} of the sampled cells fall there (the table's Sampled column gives the count).` : '';
       };
       const sel = el('select', { 'aria-label': `Marker to split by ${unit}`, onchange: e => pick(+e.target.value) },
         ...markers.map(j => el('option', { value: String(j), selected: j === st.boxMarker, text: ctx.label(j) })));

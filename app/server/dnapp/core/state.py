@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import shutil
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from dnapp.core.config import Settings
@@ -16,6 +16,7 @@ from dnapp.core.protocols import (
     GateUser,
     JobRunner,
     RunStore,
+    RunUser,
     UploadStore,
     UploadUser,
     WorkspaceSection,
@@ -48,3 +49,5 @@ class State:
     # a feature's own service that keeps state between requests and that no other feature
     # reads, by the feature's name; the feature reads its entry with core.deps.own
     features: dict[str, object]
+    # asked before a run is deleted, then told it went (a report holds its run while it is made)
+    run_users: list[RunUser] = field(default_factory=list)

@@ -1,0 +1,67 @@
+/* Reports (features/report): the 'Create report' part under the box plots tab's right column, the
+   report tab's builder of comparisons, and the run's reports. */
+
+/* The part sits in the box plots page's slot host, which cluster-panel.css places. */
+.cp-more-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.cp-more .note { margin-top: 6px; }
+.k-report { color: var(--info); }
+
+.rp-doc { max-width: 1080px; }
+.rp-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.rp-builder { display: flex; flex-direction: column; gap: 14px; }
+.rp-title { max-width: 560px; }
+.rp-cmps { display: flex; flex-direction: column; gap: 10px; }
+.rp-cmps:empty { display: none; }
+
+/* one comparison */
+.rp-cmp { margin: 0; min-width: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 10px 14px 12px; }
+.rp-cmp.bad { border-color: var(--err); }
+.rp-legend { padding: 0 6px; margin-left: -6px; font-size: 13px; font-weight: 600; color: var(--fg); overflow-wrap: anywhere; }
+.rp-sides { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 18px; }
+.rp-side { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.rp-side > legend { padding: 0; margin-bottom: 6px; font: 600 11px/1 var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--fg-3); }
+.rp-kind { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.rp-kind .check input { width: 14px; height: 14px; }
+.rp-ks { display: flex; flex-wrap: wrap; gap: 6px; }
+.rp-ks[hidden] { display: none; }
+.rp-k { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px 0 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); font: 500 12px var(--mono); color: var(--fg-2); cursor: pointer; }
+.rp-k input { margin: 0; width: 14px; height: 14px; accent-color: var(--accent); }
+.rp-k:has(input:checked) { border-color: var(--accent-line); background: var(--accent-soft); color: var(--fg); }
+.rp-k:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+.rp-k.off { opacity: .45; cursor: not-allowed; border-style: dashed; }
+.rp-sw { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+/* why a cluster is off: read out for every off box, shown under a side that has one */
+.rp-why { display: none; font-size: 11.5px; color: var(--fg-3); }
+.rp-side:has(.rp-k.off) .rp-why { display: block; }
+.rp-count { font: 12px var(--mono); color: var(--fg); overflow-wrap: anywhere; }
+.rp-card-foot { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 10px; }
+.rp-card-foot .rp-err { flex: 1; margin: 0; }
+.rp-card-foot .rp-err:empty { visibility: hidden; }
+
+.rp-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.rp-cap { margin-top: -6px; }
+.rp-fix { align-self: center; font-size: 12px; color: var(--err); }
+.rp-fix:empty { display: none; }
+.rp-create { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 14px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+.rp-create-text { flex: 1; min-width: 220px; font-size: 12px; color: var(--fg-3); line-height: 1.5; }
+.rp-create-text .rp-whole { margin-top: 2px; }
+.rp-create-text .rp-whole:empty { display: none; }
+
+/* the run's reports */
+.rp-reports { margin-top: 26px; }
+.rp-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.rp-list:focus { outline: none; }
+.rp-row { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; }
+.rp-row-head { display: flex; align-items: flex-start; gap: 10px; }
+.rp-row-icon { color: var(--info); flex: none; padding-top: 2px; }
+.rp-row-text { flex: 1; min-width: 0; }
+.rp-row-title { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.rp-row-sub { font-size: 12px; color: var(--fg-3); margin-top: 2px; overflow-wrap: anywhere; line-height: 1.45; }
+.rp-state { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.rp-state .progress { flex: 1 1 220px; max-width: 420px; }
+.rp-state .note { margin: 0; }
+.rp-pct, .rp-facts { font: 12px var(--mono); color: var(--fg-2); }
+
+@media (max-width: 760px) {
+  .rp-sides { grid-template-columns: minmax(0, 1fr); }
+}

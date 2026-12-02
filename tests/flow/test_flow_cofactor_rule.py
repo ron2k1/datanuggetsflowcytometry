@@ -12,6 +12,7 @@ import pytest
 
 from datanuggets_flow.exceptions import FlowError
 from datanuggets_flow.pipeline import Cofactor, NegativeTally, auto_cofactor, resolve_cofactor
+from flowcases import read_202
 
 BIN = 10 ** (1 / 400) - 1  # one bin's width, as a share of the value at its lower edge: 0.58%
 MAD_Z = 0.6745
@@ -60,6 +61,22 @@ def test_the_order_files_come_in_changes_nothing():
         np.testing.assert_array_equal(tally.cells, whole.cells)
         assert auto_cofactor(tally) == auto_cofactor(whole)
     assert whole.counts.dtype == np.int64 and whole.counts.shape == (3, 4_002)
+
+
+def test_tallies_merged_are_one_tally_of_every_cell():
+    """negative_tally tallies each file on its own, several at once, and merges the tallies in
+    file order: the counts are whole numbers, so that is the tally of every cell, here 202's
+    recorded fluorescence in three parts. A tally of other channels isn't merged."""
+    x = read_202(None)[0][:, 2:]
+    whole, merged = _tally(x), NegativeTally(3)
+    for part in np.split(x, [7_000, 31_000]):
+        merged.merge(_tally(part))
+    for name in ("cells", "negative", "counts"):
+        np.testing.assert_array_equal(getattr(merged, name), getattr(whole, name))
+    assert whole.negative.all() and whole.cells.tolist() == [len(x)] * 3
+    with pytest.raises(ValueError, match="by 3 channels, not a tally of 2"):
+        merged.merge(NegativeTally(2))
+    np.testing.assert_array_equal(merged.counts, whole.counts)
 
 
 def test_the_guard_takes_1_percent_of_the_cells_below_0():

@@ -2,7 +2,9 @@
 // channels to filter on (a row for a viability dye and one for CD45, on the channels the package
 // names for them, and as many more as there are channels through "Add a channel"), load
 // their histograms for the chosen populations (a livecells job), place a line on each, and hand
-// the row filters on to the cluster form. The dropdowns list every channel but Time. Behaviour is
+// the row filters on to the cluster form. The dropdowns list the marker channels, every channel
+// but forward and side scatter and Time, and a row is named after the marker it filters, never
+// as another row is (rowNames in rows.js), wherever it is named. Behaviour is
 // docs/app/contract-livecells.md section 3; the rows are rows.js. Everything is kept in
 // ctx.state, so Back, a redraw or a finished job keeps the choices and the lines; late answers
 // redraw through state.view.
@@ -16,10 +18,16 @@ import { EV } from '../../shared/events.js';
 import { emit, subscribe, jobById, caps, upsert } from '../../shared/store.js';
 import { histogram, channelScale, roundIn } from './histogram.js';
 import { countsView, scheduleCounts, resetCounts, errText } from './counts.js';
-import { ROLES, canFilter, filterChannels, startRows, addRow, removeRow, rowName, maxRows, chosen, taken, clashes, rowFilters } from './rows.js';
+import { ROLES, canFilter, filterChannels, channelName, fullName, startRows, addRow, removeRow, rowNames, maxRows, chosen, taken, clashes, rowFilters } from './rows.js';
 
 const KEEP = [['<', 'Keep below'], ['>', 'Keep above']];
-const SUB = 'Optional: drop dead cells and cells that are not leukocytes before clustering, and filter on other markers. The first two dropdowns start on the channels whose names look like a viability dye and CD45; Add a channel adds another. The dropdowns list every channel but Time. Click a histogram to place a line, drag it or type a value to move it, and choose which side to keep. Lines are raw values, so the Transform chosen on the next step does not move them. Skip goes on without filters.';
+const SUB = 'Optional: drop dead cells and cells that are not leukocytes before clustering, and filter on other markers. The first two dropdowns start on the channels whose names look like a viability dye and CD45; Add a channel adds another. The dropdowns list the marker channels, not forward or side scatter or Time. Click a histogram to place a line, drag it or type a value to move it, and choose which side to keep. Lines are raw values, so the Transform chosen on the next step does not move them. Skip goes on without filters.';
+// A file with no marker channel gets this intro and note in place of the dropdowns.
+const SUB_NONE = 'Optional: drop dead cells and cells that are not leukocytes before clustering, by their marker channels.';
+const NO_MARKERS = 'There is no marker channel to filter on: every channel of the gate’s first file is forward or side scatter, or Time. Continue goes on to the cluster settings without live-cell filters, as Skip does.';
+// Under the viability row while it holds a channel, whatever the channel: the row's side and the
+// Leave box stay with the row, so it says which row it is.
+const DYE_ROW = 'The viability dye’s row: it starts on Keep below, and the box below leaves its channel out of the clustering.';
 
 const active = j => !!j && (j.status === 'queued' || j.status === 'running');
 const label = c => (c.pns ? `${c.pns} (${c.pnn})` : c.pnn);
@@ -67,7 +75,11 @@ export function render(host, ctx) {
   s.view = live;
   const again = () => { if (s.view) s.view.all(); };
   const recount = () => { scheduleCounts(s, ctx.gid, filtersOf(s)); if (counts) counts.update(); barUpdate(); };
-  const short = pnn => { const c = s.info && s.info.channels.find(x => x.pnn === pnn); return c && c.pns ? c.pns : pnn; };
+  // A channel by its marker, row i by what it filters, and a chosen channel by its row's name
+  // (rows.js); s.info is loaded wherever a row is drawn.
+  const short = pnn => (s.info ? channelName(s.info.channels, pnn) : pnn);
+  const named = i => rowNames(s.rows, s.info.channels)[i];
+  const colName = pnn => { const i = s.rows.findIndex(r => r.channel === pnn); return i < 0 ? short(pnn) : named(i); };
   const rowId = i => `lc-${ctx.gid}-row-${i}`;
 
   // The next thing to load: the channels, then the request's record (POST, the job, GET).
@@ -150,45 +162,53 @@ export function render(host, ctx) {
   }
 
   // Row i's dropdown: None and the channels offered, a channel another row holds shown but not
-  // offered. A role row notes a missing suggestion; an added row can be removed.
+  // offered. A role row on None notes a missing suggestion, and the viability row on a channel
+  // that it is the dye's row; an added row can be removed.
   function picker(row, i, offered) {
     const info = s.info, sug = info.suggested || {}, role = ROLES.find(r => r.role === row.role);
-    const name = rowName(row, i, s.rows), id = rowId(i), others = taken(s.rows, i);
+    const name = named(i), id = rowId(i), others = taken(s.rows, i);
     const nameOf = pnn => { const c = info.channels.find(x => x.pnn === pnn); return c ? label(c) : pnn; };
-    const sel = el('select', { id, onchange: e => { row.channel = e.target.value || null; live.all(); } },
-      el('option', { value: '', text: 'None' }),
-      ...offered.map(c => el('option', { value: c.pnn, disabled: others.has(c.pnn), text: others.has(c.pnn) ? `${label(c)}, in another row` : label(c) })));
-    sel.value = row.channel || '';
     let note = null;
-    if (role && !sug[role.role]) {
+    if (role && !row.channel && !sug[role.role]) {
       const cands = ((sug.candidates && sug.candidates[role.role]) || []).filter(canFilter);
       note = cands.length ? `Several channels look like ${role.what}: ${cands.map(nameOf).join(', ')}. Choose one.`
         : `No channel's name looks like ${role.what}. Choose one, or leave it on None.`;
-    }
+    } else if (row.role === 'viability' && row.channel) note = DYE_ROW;
+    const sel = el('select', { id, 'aria-describedby': note ? `${id}-note` : null, onchange: e => { row.channel = e.target.value || null; live.all(); } },
+      el('option', { value: '', text: 'None' }),
+      ...offered.map(c => el('option', { value: c.pnn, disabled: others.has(c.pnn), text: others.has(c.pnn) ? `${label(c)}, in another row` : label(c) })));
+    sel.value = row.channel || '';
     const remove = role ? null : el('button', { type: 'button', class: 'linkbtn', text: 'Remove', 'aria-label': `Remove ${name}`,
       onclick: () => { s.rows = removeRow(s.rows, i); s.focus = rowId(i - 1); live.all(); } });
     return el('div', { class: 'field lc-row' }, el('span', { class: 'lc-row-head' }, el('label', { for: id, text: name }), remove),
-      sel, note ? el('small', { text: note }) : null);
+      sel, note ? el('small', { id: `${id}-note`, text: note }) : null);
   }
 
   // "Add a channel": a row per channel offered at most, fewer under the trial cap.
   function adder(offered) {
     const max = maxRows(offered.length, channelCap()), full = s.rows.length >= max;
-    const why = !full ? null : max < offered.length ? `This server filters on at most ${max} channels.` : 'Every channel has a row.';
+    const why = !full ? null : max < offered.length ? `This server filters on at most ${max} channels.` : 'Every marker channel has a row.';
     return el('div', { class: 'lc-add' },
       el('button', { type: 'button', class: 'btn sm', html: svg('plus') + '<span>Add a channel</span>', disabled: full,
         onclick: () => { s.focus = rowId(s.rows.length); s.rows = addRow(s.rows); live.all(); } }),
       why ? el('span', { class: 'note', text: why }) : null);
   }
 
+  // A histogram card's heading: the row's name, and under it the channel's $PnN when the name is
+  // its marker alone.
+  const cardName = (i, pnn) => {
+    const name = named(i), bare = name !== pnn && name !== fullName(s.info.channels, pnn);
+    return el('div', { class: 'lc-name' }, name, bare ? el('span', { class: 'lc-pnn', text: pnn }) : null);
+  };
+
   function panel(row, i, h) {
     const { cof, from, toRaw } = channelScale(s.record.histograms, h);
-    const rawLo = toRaw(h.lo), rawHi = toRaw(h.hi), pnn = h.channel;
+    const rawLo = toRaw(h.lo), rawHi = toRaw(h.hi), pnn = h.channel, name = named(i);
     const names = Object.fromEntries(s.record.histograms.files.map(f => [f.number, `F${f.number} ${f.name}`]));
-    const input = el('input', { type: 'number', step: 'any', placeholder: 'No line yet', 'aria-label': `Line on ${h.label}, raw value` });
-    const remove = el('button', { type: 'button', class: 'linkbtn', text: 'Remove line' });
+    const input = el('input', { type: 'number', step: 'any', placeholder: 'No line yet', 'aria-label': `Line on ${name}, raw value` });
+    const remove = el('button', { type: 'button', class: 'linkbtn', text: 'Remove line', 'aria-label': `Remove line on ${name}` });
     const tip = el('span', { class: 'note lc-tip' });
-    const keep = seg(`Side of the line to keep for ${h.label}`, KEEP, row.keep, v => { row.keep = v; redraw(); recount(); });
+    const keep = seg(`Side of the line to keep for ${name}`, KEEP, row.keep, v => { row.keep = v; redraw(); recount(); });
     const chartHost = el('div');
     const chart = histogram(chartHost, t => setLine(toRaw(t)));
     charts.push(chart);
@@ -214,7 +234,7 @@ export function render(host, ctx) {
     remove.addEventListener('click', () => setLine(null));
 
     const node = el('div', { class: 'card lc-chan' },
-      el('div', { class: 'lc-head' }, el('div', { class: 'lc-name' }, el('span', { class: 'lc-role', text: rowName(row, i, s.rows) }), h.label), keep),
+      el('div', { class: 'lc-head' }, cardName(i, pnn), keep),
       el('div', { class: 'lc-chart' }, chartHost),
       el('div', { class: 'lc-ends' },
         el('span', { text: `${plural(h.below, 'cell')} below the range` }),
@@ -227,8 +247,7 @@ export function render(host, ctx) {
   // A row whose channel the loaded set holds no histogram for (fixture mode answers every
   // request with its one set).
   function noHistogram(row, i) {
-    const node = el('div', { class: 'card lc-chan' },
-      el('div', { class: 'lc-name' }, el('span', { class: 'lc-role', text: rowName(row, i, s.rows) }), short(row.channel)),
+    const node = el('div', { class: 'card lc-chan' }, cardName(i, row.channel),
       el('div', { class: 'note', text: 'The loaded set has no histogram for this channel.' }));
     return { node, redraw() {} };
   }
@@ -241,8 +260,8 @@ export function render(host, ctx) {
         : picked(s).length && !s.record ? (s.loadErr ? 'The histograms did not load. Try again, or Skip.' : 'Waiting for the histograms.')
           : null);
     function update() {
-      const parts = filtersOf(s).map(f => `${short(f.column)} ${f.op} ${fmtNum(f.value)}`);
-      if (leaveOut(s)) parts.push(`${short(dye(s))} left out of the clustering`);
+      const parts = filtersOf(s).map(f => `${colName(f.column)} ${f.op} ${fmtNum(f.value)}`);
+      if (leaveOut(s)) parts.push(`${colName(dye(s))} left out of the clustering`);
       sum.textContent = !s.info ? '–' : !picked(s).length ? 'No live-cell filters' : parts.length ? parts.join(' · ') : 'No lines placed yet';
       const pr = problem();
       if (pr) go.setAttribute('aria-disabled', 'true'); else go.removeAttribute('aria-disabled');
@@ -267,18 +286,24 @@ export function render(host, ctx) {
     charts = []; counts = null;
     const bar = stepBar();
     barUpdate = bar.update;
-    const head = docHead('Live cells', SUB);
+    const offered = s.info ? filterChannels(s.info.channels) : null;
+    const head = docHead('Live cells', offered && !offered.length ? SUB_NONE : SUB);
     if (!s.info) {
       fill(host, ctx.steps, head, s.infoErr ? problemBox(s.infoErr, () => { s.infoErr = null; live.all(); })
         : el('div', { class: 'note', text: 'Reading the channels…' }), bar.node);
       bar.update();
       return;
     }
-    const offered = filterChannels(s.info.channels);
+    // A file of scatter and Time alone has nothing to offer: a note in place of the dropdowns.
+    if (!offered.length) {
+      fill(host, ctx.steps, head, el('div', { class: 'callout info lc-none', text: NO_MARKERS }), bar.node);
+      bar.update();
+      return;
+    }
     const pick = el('div', { class: 'form-grid lc-pick' }, ...s.rows.map((r, i) => picker(r, i, offered)));
     const leave = dye(s) ? el('label', { class: 'check lc-leave' },
       el('input', { type: 'checkbox', checked: leaveOut(s), onchange: e => { s.leaveOut = e.target.checked; barUpdate(); } }),
-      'Leave the viability dye out of the clustering') : null;
+      `Leave ${colName(dye(s))} out of the clustering`) : null;
     let main = [], panels = [];
     if (clash(s)) main = [el('div', { class: 'callout', text: `More than one row names ${clashes(s.rows).map(short).join(', ')}. Choose another channel in one of them, or None.` })];
     else if (!picked(s).length) main = [el('div', { class: 'callout info', text: 'No channels chosen, so there is nothing to filter: Continue goes on to the cluster settings without live-cell filters, as Skip does.' })];
@@ -293,7 +318,7 @@ export function render(host, ctx) {
         const h = histOf(s, r.channel);
         return h ? panel(r, i, h) : noHistogram(r, i);
       }).filter(Boolean);
-      counts = countsView(s);
+      counts = countsView(s, colName);
       main = [el('div', { class: 'lc-tools' },
         el('label', { class: 'check' }, el('input', { type: 'checkbox', id: `lc-${ctx.gid}-per-file`, checked: s.perFile, onchange: e => { s.perFile = e.target.checked; draw(); } }), 'Split the bars by file'),
         s.perFile ? el('div', { class: 'lc-legend' }, ...files.map(f => el('span', {}, el('i', { style: `background:${fileColor(T, f.number)}` }), `F${f.number} ${f.name}`))) : null),

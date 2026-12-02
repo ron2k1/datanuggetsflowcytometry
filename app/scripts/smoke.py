@@ -1,14 +1,18 @@
 """Smoke-test a running datanuggets app (the Docker image in CI, or a local uvicorn).
 
 Checks, against the contract in docs/app/contract.md: health, config (mode, caps and ttl null in
-local mode and set in trial mode), the page's security headers, the workspace cookie (trial),
-the PBMC demo, a gate of its files and a small flow run from it to done, the run's plot and
-cells payloads, its files list, one of its files and its zip.
+local mode and set in trial mode), the page's security headers, the workspace cookie (trial), an
+empty workspace and no demos, an upload of each file given with --fcs, a gate of those files and a
+small flow run from it to done, the run's plot and cells payloads, its files list, one of its files
+and its zip, and a report of two comparisons made, listed and downloaded as a PDF. The image ships
+no datasets, so the FCS files, of one panel, come from the machine that runs this. The server it
+checks must start with an empty workspace and no demos: from a checkout, set DN_DATA_DIR and
+DN_DEMO_DIR to empty folders.
 
 Standard library only, so the CI runner needs no install. Every request has a timeout.
 
-    python app/scripts/smoke.py --base-url http://127.0.0.1:8000 --mode local
-    python app/scripts/smoke.py --base-url http://127.0.0.1:8001 --mode trial
+    python app/scripts/smoke.py --base-url http://127.0.0.1:8000 --mode local --fcs a.fcs b.fcs
+    python app/scripts/smoke.py --base-url http://127.0.0.1:8001 --mode trial --fcs a.fcs b.fcs
 """
 
 from __future__ import annotations
@@ -18,12 +22,14 @@ import http.cookiejar
 import io
 import json
 import re
+import secrets
 import sys
 import time
 import urllib.error
 import urllib.request
 import zipfile
 from dataclasses import dataclass, field
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -34,9 +40,8 @@ class SmokeConfig:
     poll_s: float = 1.0
     api: str = "/api/v1"
     cookie_name: str = "dn_ws"
-    demo_id: str = "pbmc"
     # the flow run: few nuggets and cells, so it stays quick on a CI runner and inside the trial
-    # caps (dn_num2 per file x 4 files under pooled_nuggets_max)
+    # caps (dn_num2 per file x the uploaded files under pooled_nuggets_max)
     k: int = 8
     dn_num1: int = 1_500
     dn_num2: int = 150
@@ -59,6 +64,8 @@ class SmokeConfig:
 
 CONFIG = SmokeConfig()
 HEX = re.compile(r"^#[0-9a-f]{6}$")
+# a report's page: A4's width by US Letter's height, in points, as matplotlib writes it
+PAGE_BOX = re.compile(rb"/MediaBox\s*\[\s*0 0 595\.2755905512 792\s*\]")
 
 
 class SmokeFail(Exception):
@@ -91,11 +98,17 @@ class Client:
         self.jar = http.cookiejar.CookieJar()
         self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
 
-    def call(self, method: str, path: str, body: dict | None = None) -> Reply:
-        data = None if body is None else json.dumps(body).encode()
+    def call(
+        self,
+        method: str,
+        path: str,
+        body: dict | bytes | None = None,
+        content_type: str = "application/json",
+    ) -> Reply:
+        data = json.dumps(body).encode() if isinstance(body, dict) else body
         req = urllib.request.Request(self.base + path, data=data, method=method)
         if data is not None:
-            req.add_header("Content-Type", "application/json")
+            req.add_header("Content-Type", content_type)
         try:
             resp = self.opener.open(req, timeout=self.cfg.request_timeout_s)
         except urllib.error.HTTPError as e:  # non-2xx: keep status and body for the checks
@@ -200,8 +213,11 @@ def check_workspace(c: Client, mode: str) -> None:
     r = c.call("GET", c.cfg.api + "/workspace")
     check(r.status == 200, f"GET /workspace: HTTP {r.status}")
     ws = r.json()
-    has_keys(ws, {"mode", "created", "uploads", "gates", "runs", "jobs"}, "workspace")
+    has_keys(ws, {"mode", "created", "uploads", "datasets", "gates", "runs", "jobs"}, "workspace")
     check(ws["mode"] == mode, f"workspace mode {ws['mode']!r}")
+    for kind in ("uploads", "datasets", "gates", "runs", "jobs"):
+        check(ws[kind] == [], f"fresh workspace has {kind}")
+    check(c.api("GET", "/demos") == {"demos": []}, "GET /demos lists demos; the image ships none")
     if mode == "trial":
         cookie = next((s for s in r.set_cookies if s.startswith(c.cfg.cookie_name + "=")), None)
         check(cookie is not None, f"trial workspace set no {c.cfg.cookie_name} cookie")
@@ -216,42 +232,34 @@ def check_workspace(c: Client, mode: str) -> None:
         c.api("GET", "/uploads")
 
 
-def load_demo(c: Client) -> list[dict]:
-    demos = c.api("GET", "/demos")["demos"]
-    demo = next((d for d in demos if d["id"] == c.cfg.demo_id), None)
-    check(demo is not None, f"demo {c.cfg.demo_id!r} not listed")
-    has_keys(
-        demo,
-        {
-            "id",
-            "title",
-            "kind",
-            "files",
-            "license",
-            "source_url",
-            "rows",
-            "description",
-            "available",
-        },
-        "demo",
-    )
-    check(demo["kind"] == "fcs", f"demo kind {demo['kind']!r}")
-    check(demo["available"] is True, f"demo {c.cfg.demo_id!r} is not available")
-    loaded = c.api("POST", f"/demos/{c.cfg.demo_id}/load", expect=201)
-    ups = loaded["uploads"]
-    check(
-        len(ups) == len(demo["files"]),
-        f"demo load gave {len(ups)} uploads for {len(demo['files'])} files",
-    )
-    for up in ups:
+def upload_files(c: Client, paths: list[Path]) -> list[dict]:
+    """Each file sent to POST /uploads as the page sends it, one multipart body per file; their
+    Upload records."""
+    uploads = []
+    for path in paths:
+        boundary = secrets.token_hex(16)
+        name = path.name.replace('"', "%22").replace("\r", "%0D").replace("\n", "%0A")
+        body = (
+            (
+                f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\n'
+                "Content-Type: application/octet-stream\r\n\r\n"
+            ).encode()
+            + path.read_bytes()
+            + f"\r\n--{boundary}--\r\n".encode()
+        )
+        r = c.call(
+            "POST", c.cfg.api + "/uploads", body, f"multipart/form-data; boundary={boundary}"
+        )
+        check(r.status == 201, f"upload {path.name}: HTTP {r.status}: {r.body[:300]!r}")
+        up = r.json()
         has_keys(
             up, {"id", "name", "kind", "bytes", "rows", "columns", "created", "demo"}, "upload"
         )
         check(up["kind"] == "fcs", f"upload kind {up['kind']!r}")
-        check(up["demo"] == c.cfg.demo_id, f"upload.demo {up['demo']!r}")
-    events = sum(up["rows"] for up in ups)
-    check(events == demo["rows"], f"uploads hold {events} events, demo lists {demo['rows']}")
-    return ups
+        check(up["demo"] is None, f"upload.demo {up['demo']!r}")
+        check(up["bytes"] == path.stat().st_size and up["rows"] > 0, "upload size or rows differ")
+        uploads.append(up)
+    return uploads
 
 
 def wait_job(c: Client, jid: str) -> None:
@@ -277,7 +285,7 @@ def wait_job(c: Client, jid: str) -> None:
 
 
 def gate(c: Client, uploads: list[dict]) -> dict:
-    """Every demo file gated with the default settings, to done; the Gate."""
+    """Every uploaded file gated with the default settings, to done; the Gate."""
     ids = [up["id"] for up in uploads]
     started = c.api("POST", "/flow/gates", {"uploads": ids, "settings": {}}, expect=202)
     has_keys(started, {"job", "gate_id"}, "gate start")
@@ -427,6 +435,32 @@ def check_files(c: Client, man: dict) -> None:
     check(zipped == names, f"the zip holds {sorted(zipped ^ names)} apart from the files list")
 
 
+def check_report(c: Client, man: dict) -> None:
+    """A report of cluster 1 against cluster 2 and of the last cluster against the rest of the
+    run, to done; its listing, and its PDF: an attachment, every page A4 by Letter, no image."""
+    rid, k = man["id"], man["k"]
+    body = {"title": "Smoke", "comparisons": [{"a": [1], "b": [2]}, {"a": [k], "b": "rest"}]}
+    started = c.api("POST", f"/runs/{rid}/reports", body, expect=202)
+    has_keys(started, {"job", "report"}, "report start")
+    check(started["job"]["kind"] == "report", f"report job kind {started['job']['kind']!r}")
+    wait_job(c, started["job"]["id"])
+    pid = started["report"]["id"]
+    listed = c.api("GET", f"/runs/{rid}/reports")
+    rep = next((x for x in listed["reports"] if x["id"] == pid), None)
+    check(rep is not None, f"report {pid} is not listed")
+    check(rep["status"] == "done" and rep["pages"] > 0, f"report {rep['status']!r}, {rep['pages']}")
+    r = c.call("GET", rep["url"])
+    check(r.status == 200, f"GET {rep['url']}: HTTP {r.status}")
+    check(r.headers.get("content-type") == "application/pdf", "the report is not application/pdf")
+    name = f"datanuggets-report-{rid}-{pid}.pdf"
+    check(name in r.headers.get("content-disposition", ""), f"the report is not named {name}")
+    check(r.body.startswith(b"%PDF-") and len(r.body) > 10_000, f"PDF of {len(r.body)} bytes")
+    check(len(r.body) == rep["bytes"], f"PDF of {len(r.body)} bytes, listed as {rep['bytes']}")
+    pages = len(PAGE_BOX.findall(r.body))
+    check(pages == rep["pages"], f"{pages} pages of 595.28 x 792 pt, listed as {rep['pages']}")
+    check(b"/Subtype /Image" not in r.body, "the PDF holds an image")
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--base-url", default="http://127.0.0.1:8000")
@@ -436,7 +470,19 @@ def main(argv: list[str] | None = None) -> int:
         required=True,
         help="the mode the server should report",
     )
+    p.add_argument(
+        "--fcs",
+        type=Path,
+        nargs="+",
+        action="extend",
+        required=True,
+        metavar="FILE",
+        help="FCS files on this machine to upload, gate and run (the image ships none)",
+    )
     a = p.parse_args(argv)
+    for path in a.fcs:
+        if not path.is_file():
+            p.error(f"--fcs: no file at {path}")
     c = Client(a.base_url)
     steps = [
         ("health", lambda: wait_for_health(c, a.mode)),
@@ -446,11 +492,12 @@ def main(argv: list[str] | None = None) -> int:
     ]
     state: dict = {}
     steps += [
-        ("demo load", lambda: state.update(uploads=load_demo(c))),
+        ("file upload", lambda: state.update(uploads=upload_files(c, a.fcs))),
         ("gate", lambda: state.update(gate=gate(c, state["uploads"]))),
         ("flow run", lambda: state.update(run=run_flow(c, state["gate"]))),
         ("plot and cells", lambda: state.update(manifest=check_run(c, state["run"]))),
         ("files and zip", lambda: check_files(c, state["manifest"])),
+        ("report", lambda: check_report(c, state["manifest"])),
     ]
     for name, step in steps:
         t0 = time.monotonic()

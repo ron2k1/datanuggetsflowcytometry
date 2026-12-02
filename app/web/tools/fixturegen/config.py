@@ -50,6 +50,14 @@ def write_config(out: Path) -> None:
         "livecells_filters_max": 16,
         "livecells_counts_per_ip_minute": 120,
         "livecells_memory_sets": 2,
+        # features/report: comparisons in one report and reports per run
+        "report_comparisons_max": 24,
+        "reports_per_run": 20,
+        # features/cellrows: cells in one table and in one CSV, fills and exports per minute
+        "cellrows_table_max": 200_000,
+        "cellrows_export_max": 500_000,
+        "cellrows_fills_per_ip_minute": 30,
+        "cellrows_exports_per_ip_minute": 6,
     }
     package_version = runtime.package_version()  # the server's own, so the two can't differ
     base_cfg = {
@@ -60,7 +68,6 @@ def write_config(out: Path) -> None:
             "cluster": cluster_defaults,
             "cofactor_auto": cofactor_rule(),
         },
-        "limits": {"k_max": 100},
         **docker_commands(package_version),  # the server's own, at the package's version
     }
     write_json(
@@ -68,6 +75,8 @@ def write_config(out: Path) -> None:
         {
             "mode": "trial",
             **base_cfg,
+            # the local server's comparisons cap is its k cap, so "each cluster vs the rest" fits
+            "limits": {"k_max": 100, "report_comparisons_max": 24},
             "caps": caps,
             "ttl": {"idle_s": 21_600, "max_s": 86_400},
             "storage_note": "Files stay in a temporary workspace and are deleted within 24 hours. Do not upload identifiable patient data.",
@@ -78,6 +87,7 @@ def write_config(out: Path) -> None:
         {
             "mode": "local",
             **base_cfg,
+            "limits": {"k_max": 100, "report_comparisons_max": 100},
             "caps": None,
             "ttl": None,
             "storage_note": "Files stay on this computer.",

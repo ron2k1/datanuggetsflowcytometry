@@ -1,5 +1,6 @@
-"""The cells payload of a done run: its sampled cells (cells.csv), thinned to the server's
-total cap."""
+"""The cells payload of a done run: its sampled cells (cells.csv), thinned to the server's total
+cap. GET /runs/{rid}/cells sends it, and a report's job reads the same, so a report's boxes come
+from the cells the box plots tab draws."""
 
 from __future__ import annotations
 

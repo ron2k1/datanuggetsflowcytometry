@@ -1,9 +1,10 @@
-# The app (app/: backend, page, demos) and its Docker image. The image is built and checked here,
-# natively on amd64 and on arm64, and both jobs block. app/scripts/smoke.py (standard library
-# only) drives the running container in local mode and in trial mode. Nothing is pushed to a
-# registry here. Releases are built and pushed by image.yml, which release.yml runs on a version
-# tag after the PyPI upload. release.yml calls this too, before the upload, so PyPI gets no
-# version whose image fails to build, as it would with a stale app/uv.lock.
+# The app (app/: backend and page) and its Docker image. The image is built and checked here,
+# natively on amd64 and on arm64, and both jobs block. The image ships no datasets, and
+# app/scripts/smoke.py (standard library only) drives the running container in local mode and in
+# trial mode with FCS files fetched onto the runner. Nothing is pushed to a registry here.
+# Releases are built and pushed by image.yml, which release.yml runs on a version tag after the
+# PyPI upload. release.yml calls this too, before the upload, so PyPI gets no version whose image
+# fails to build, as it would with a stale app/uv.lock.
 name: app
 
 on:
@@ -130,6 +131,9 @@ jobs:
             test -s /app/THIRD_PARTY.md
             test ! -e /app/app/web/fixtures
             test ! -e /app/app/web/tools
+            test ! -e /app/app/demo
+            test -z "$(find /data -mindepth 1)"
+            test -z "$(find /app -type f \( -iname "*.fcs" -o -iname "*.npz" \))"
             test -z "$(find /app/app -name tests)"
             echo "image contents ok"'
       # A build from a git URL, as running-locally.md shows, gets no .dockerignore, so the
@@ -151,11 +155,18 @@ jobs:
           diff "$RUNNER_TEMP/files.txt" "$RUNNER_TEMP/files-noignore.txt"
           docker image rm "$IMAGE-noignore"
           echo "same files without .dockerignore"
+      # The image ships no datasets, so the smoke test uploads the four PBMC files that
+      # app/demo/manifest.json lists, fetched and sha256-checked here on the runner.
+      - name: The smoke test's FCS files
+        run: |
+          mkdir -p tmp/image-smoke
+          cp app/demo/manifest.json tmp/image-smoke/manifest.json
+          python3 app/scripts/fetch_demos.py --demo-dir tmp/image-smoke
       - name: Local mode
         run: |
           docker run -d --name dn-local -p 127.0.0.1:8000:8000 -v dn-ci-data:/data "$IMAGE"
           test "$(docker exec dn-local id -u)" != "0"
-          python3 app/scripts/smoke.py --base-url http://127.0.0.1:8000 --mode local
+          python3 app/scripts/smoke.py --base-url http://127.0.0.1:8000 --mode local --fcs tmp/image-smoke/data/*.fcs
       - name: Local mode refuses a foreign Host name
         run: |
           code() { curl -s -o /dev/null -w '%{http_code}' -H "Host: $1" http://127.0.0.1:8000/api/v1/health; }
@@ -201,7 +212,7 @@ jobs:
           docker rm -f dn-local
           docker run -d --name dn-trial -p 127.0.0.1:8001:8000 \
             -e DN_MODE=trial -e DN_COOKIE_SECURE=0 -v dn-ci-data:/data "$IMAGE"
-          python3 app/scripts/smoke.py --base-url http://127.0.0.1:8001 --mode trial
+          python3 app/scripts/smoke.py --base-url http://127.0.0.1:8001 --mode trial --fcs tmp/image-smoke/data/*.fcs
           docker exec dn-trial sh -c 'test -n "$(ls -A /data/ws/local/runs)"'
           echo "local runs survived a trial start"
       - name: Container logs

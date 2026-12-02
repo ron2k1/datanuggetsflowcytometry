@@ -36,3 +36,6 @@ export async function fileUrl(rid, name) {
   return `${API_BASE}/runs/${encodeURIComponent(rid)}/files/${encodeURIComponent(name)}`;
 }
 export const zipUrl = rid => `${API_BASE}/runs/${encodeURIComponent(rid)}/download.zip`;
+export const reportUrl = (rid, pid) => `${API_BASE}/runs/${encodeURIComponent(rid)}/reports/${encodeURIComponent(pid)}/report.pdf`;
+// A cells table's CSV: its path (client.js) with .csv, then its query.
+export const cellRowsCsvUrl = (path, query) => `${API_BASE}${path}.csv${query}`;

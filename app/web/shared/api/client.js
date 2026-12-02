@@ -6,7 +6,7 @@
 /**
  * @typedef {object} Job
  * @property {string} id
- * @property {'general'|'gate'|'flow'|'livecells'} kind
+ * @property {'general'|'gate'|'flow'|'livecells'|'report'} kind
  * @property {JobStatus} status
  * @property {number} progress  0..1
  * @property {string|null} stage
@@ -70,6 +70,24 @@
  */
 
 /**
+ * @typedef {object} ReportRequest  POST /runs/{rid}/reports (contract section 3.8)
+ * @property {string|null} title
+ * @property {{a: number[], b: number[]|'rest'}[]} comparisons
+ */
+/**
+ * @typedef {object} Report  a report of a run; pages, bytes and url once done
+ * @property {string} id
+ * @property {string} run_id
+ * @property {JobStatus} status
+ * @property {string} job
+ * @property {string|null} title
+ * @property {{comparisons: {a: number[], b: number[]|'rest'}[]}} request
+ * @property {number|null} pages
+ * @property {number|null} bytes
+ * @property {string|null} url
+ * @property {{code: string, message: string, param: string|null}|null} error
+ */
+/**
  * @typedef {object} ApiClient
  * @property {() => Promise<Config>} config  GET /config
  * @property {() => Promise<Workspace>} workspace  GET /workspace
@@ -96,13 +114,35 @@
  * @property {(gid: string, body: LivecellsRequest) => Promise<JobStart>} startLivecells  POST /flow/gates/{gid}/livecells
  * @property {(gid: string, lid: string) => Promise<LivecellsRecord>} livecellsRecord  GET /flow/gates/{gid}/livecells/{lid}
  * @property {(gid: string, lid: string, rowFilters: Filter[]) => Promise<LivecellsCounts>} livecellsCounts  POST .../livecells/{lid}/counts
+ * @property {(rid: string, body: ReportRequest) => Promise<{job: Job, report: Report}>} startReport  POST /runs/{rid}/reports
+ * @property {(rid: string) => Promise<{run_id: string, reports: Report[]}>} reports  GET /runs/{rid}/reports
+ * @property {(rid: string, pid: string) => Promise<Report>} report  GET /runs/{rid}/reports/{pid}
+ * @property {(rid: string, pid: string) => Promise<null>} deleteReport  DELETE /runs/{rid}/reports/{pid}
+ * @property {(rid: string, pid: string) => string|null} reportUrl  the done report's PDF, null in fixture mode
+ * @property {(rid: string, scope: CellScope, q?: CellQuery) => Promise<object>} cellRows
+ *   GET /runs/{rid}/clusters/{c}/cells or /runs/{rid}/nuggets/{f}/{n0}/cells (contract section 3.9)
+ * @property {(rid: string, scope: CellScope, q?: CellQuery) => string|null} cellRowsCsvUrl
+ *   the same table as a CSV (its .csv route), null in fixture mode
+ */
+/** @typedef {{cluster: number}|{file: number, nugget0: number}} CellScope  a cells table's cells: a cluster's, or nugget nugget0 (from 0) of file file */
+/**
+ * @typedef {{file?: number|null, sort?: string, order?: 'asc'|'desc', offset?: number, limit?: number,
+ *   at?: number|null, at_file?: number|null}} CellQuery  a cells table's page; a null or missing field is left out
  */
 
 /**
  * @param {{request: (method: string, path: string, body?: object) => Promise<any>,
- *          upload: Function, fileUrl: Function, zipUrl: Function}} t  the transport
+ *          upload: Function, fileUrl: Function, zipUrl: Function, reportUrl: Function,
+ *          cellRowsCsvUrl: (path: string, query: string) => string|null}} t  the transport
  * @returns {ApiClient}
  */
+// A cells table's path, and its query string with the null and missing fields left out.
+const cellsPath = (rid, s) => (s.cluster != null ? `/runs/${rid}/clusters/${s.cluster}/cells` : `/runs/${rid}/nuggets/${s.file}/${s.nugget0}/cells`);
+const query = q => {
+  const parts = Object.entries(q || {}).filter(([, v]) => v != null).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`);
+  return parts.length ? `?${parts.join('&')}` : '';
+};
+
 export function makeClient(t) {
   const get = path => t.request('GET', path);
   const post = (path, body) => t.request('POST', path, body === undefined ? {} : body);
@@ -132,5 +172,12 @@ export function makeClient(t) {
     startLivecells: (gid, body) => post(`/flow/gates/${gid}/livecells`, body),
     livecellsRecord: (gid, lid) => get(`/flow/gates/${gid}/livecells/${lid}`),
     livecellsCounts: (gid, lid, rowFilters) => post(`/flow/gates/${gid}/livecells/${lid}/counts`, { row_filters: rowFilters }),
+    startReport: (rid, body) => post(`/runs/${rid}/reports`, body),
+    reports: rid => get(`/runs/${rid}/reports`),
+    report: (rid, pid) => get(`/runs/${rid}/reports/${pid}`),
+    deleteReport: (rid, pid) => t.request('DELETE', `/runs/${rid}/reports/${pid}`),
+    reportUrl: (rid, pid) => t.reportUrl(rid, pid),
+    cellRows: (rid, scope, q) => get(cellsPath(rid, scope) + query(q)),
+    cellRowsCsvUrl: (rid, scope, q) => t.cellRowsCsvUrl(cellsPath(rid, scope), query(q)),
   };
 }

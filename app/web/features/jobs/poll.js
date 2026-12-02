@@ -31,7 +31,8 @@ async function finished(job) {
   activity(`Job ${job.id} done`);
   try { await loadWorkspace(); } catch (e) { activity(`Reload workspace: ${e.message}`); }
   toast(job.run_id ? `Run ${job.run_id} is ready.` : isGateJob(job) ? `Gate ${job.gate_id} is ready.`
-    : job.kind === 'livecells' ? `The live-cell histograms of gate ${job.gate_id} are ready.` : `Job ${job.id} is done.`);
+    : job.kind === 'livecells' ? `The live-cell histograms of gate ${job.gate_id} are ready.`
+    : job.kind === 'report' ? 'The report is ready.' : `Job ${job.id} is done.`);
   emit(EV.render);
 }
 export function ensurePolling() { if (!timer && S.ws.jobs.some(active)) timer = setTimeout(poll, POLL_MS); }
@@ -60,5 +61,6 @@ export async function cancelJob(id) {
 
 export function wirePolling() {
   subscribe(EV.jobStarted, started);
+  subscribe(EV.jobCancel, ({ id }) => cancelJob(id));
   subscribe(EV.ready, ensurePolling);
 }

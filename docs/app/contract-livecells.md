@@ -3,7 +3,7 @@
 An amendment to [contract.md](contract.md), which still wins wherever this file is silent. It
 adds one step to the flow path: after the populations are chosen and before the cluster form,
 the user keeps the live white cells by placing a threshold on a viability dye and one on CD45,
-and can place more on any other channel.
+and can place more on any other marker channel.
 
 The rule behind every section: **nothing suggests a threshold.** The package may name which
 channel looks like the viability dye and which looks like CD45, from the channel names alone. It
@@ -141,7 +141,9 @@ rule reads too. `channels` is the Gate payload's `files[0].channels`. `suggested
 - `pops` takes one list per gate file, as in `POST /flow/runs`. `channels` takes 1 to
   `LIVECELLS_CHANNELS_MAX` `$PnN` names, distinct, in any number past the two roles. Any channel
   of the files is taken, forward and side scatter too, since no channel name is assumed (a file
-  from a mass cytometer has none). A name
+  from a mass cytometer has none) and a row filter on scatter is a valid filter, as `--filter`
+  takes one on the command line. The web step offers marker channels only (section 3); the
+  server does not narrow what it takes to what the step offers. A name
   that holds a lone surrogate (U+D800 to U+DFFF), which a JSON escape can carry and UTF-8
   cannot, is refused with 422 param `channels` too.
 - `bins` (default 128) must be `LIVECELLS_BINS_MIN` to `LIVECELLS_BINS_MAX`. `cofactor` takes
@@ -242,18 +244,50 @@ Steps on the gate screen: **Populations -> Live cells -> Cluster**. Live cells i
 with **Skip** and **Continue**. Skip goes to the cluster form and adds nothing.
 
 - **Entering the step** sends `GET .../livecells` and fills one dropdown per row:
-  - The first two rows are "Viability dye" and "CD45". Each dropdown lists file 1's channels as
-    `pns (pnn)`, plus "None": every channel but the time channel (`Time`, `Time (s)`, `HDR-T`),
-    forward and side scatter included.
-  - The two rows start on `suggested.viability` / `suggested.cd45`.
+  - The first two rows are the viability dye's and CD45's. Each dropdown lists file 1's marker
+    channels as `pns (pnn)`, plus "None": every channel but forward and side scatter and the time
+    channel (`Time`, `Time (s)`, `HDR-T`). Scatter and Time are no dye or protein. Scatter is
+    the package's rule (`FLOW_SCATTER_PATTERNS`), mirrored as `FLOW_SCATTER_RES` in
+    `shared/config.js` and asked through one helper, `isScatter` in `shared/channels.js`: so a
+    Navios's `FS INT` is scatter and an `SSEA4-A` marker is not, and a file with no scatter, such
+    as a mass cytometer's, has every channel but Time offered.
+  - A file whose channels are all scatter or Time has nothing to offer: the step shows a note
+    in place of the dropdowns, its intro shrinks to one line that describes no dropdown, and
+    Continue acts as Skip.
+  - The two rows start on `suggested.viability` / `suggested.cd45`, unless the suggestion is
+    scatter or Time, which leaves the row on "None".
   - When a suggestion is null but there are candidates, a note names them ("Several channels
     look like a viability dye: A, B. Choose one.") and the dropdown stays on "None".
   - With no candidates the note says no channel's name looks like one.
+  - A role row's note is there only while the row is on "None": picking a channel drops it.
+    While the viability row holds a channel, whatever the channel, its note says it is the
+    dye's row: it starts on Keep below, and the box below leaves its channel out of the
+    clustering. A row's note describes its dropdown (`aria-describedby`).
   - "Add a channel" adds a row (its dropdown on "None", its side "keep above"), up to one row
     per channel offered, or `livecells_channels_max` rows in trial mode. An added row can be
     removed; the two role rows can be set to "None". A channel chosen in one row is shown but
-    disabled in the others. Added rows are named "Channel 1", "Channel 2" and so on, counting
-    added rows only.
+    disabled in the others.
+  - **A row is named after what it filters** (`rowNames` in `rows.js`). With a channel chosen it
+    reads as that channel's marker, its `pns`, else its `pnn`: the CD45 row switched to
+    `IgG (FJComp-Alexa Fluor 647-A)` reads "IgG", and on the suggestion it reads "CD45" because
+    `FJComp-PerCP-A`'s `pns` is CD45 (the demo's dye reads "DEAD"). On "None" a row says what it
+    is for: a role row its role, "Viability dye" or "CD45", and an added row "Channel 1",
+    "Channel 2" and so on, counting the added rows by place, so a pick in one row never renumbers
+    another.
+  - **No two rows share a name.** A channel whose marker another channel of the file carries
+    too, as the -A and -H of one stain can, reads in full, `pns (pnn)` ("CD3 (FJComp-BV510-A)").
+    So does a channel whose marker is another row's name: an added row on the CD45 channel while
+    the CD45 row is on "None", or a channel whose `pns` is "Channel 1". A row on "None" taking
+    a channel's marker as its name is the only way a row is renamed by a change in another row.
+  - The same name heads the row's dropdown and its histogram card (the `pnn` under it when the
+    name is the marker alone), names the row in its Remove button, its line's input and its keep
+    switch for assistive technology, in the step bar's summary of the filters and in the
+    "Leave ... out of the clustering" checkbox. The cluster form's note about the channel left
+    out names that channel and no longer calls it the viability dye. The counts table's "Counted
+    with" line names the filters counted the same way ("DEAD < 2,397 and IgG > 500"), and under
+    it, after "As the run gets them:", the package's echoed specs, by `pnn`.
+  - A row keeps its role's side of the line whatever channel it holds: the viability row starts
+    on "keep below", the CD45 row on "keep above". The side is a switch on the histogram card.
   - With every row on "None", Continue acts as Skip.
 - **Loading** sends `POST .../livecells` with the chosen pops and the rows' channels, in row
   order, and `cofactor`: the cluster form's typed number when the step has one, else `"auto"`.
@@ -291,11 +325,13 @@ with **Skip** and **Continue**. Skip goes to the cluster form and adds nothing.
     sends `POST .../counts` with one filter per row that has a line, in row order.
   - Each request carries a sequence number. A response older than the latest is dropped.
   - A table shows each file's kept cells, passing cells and percent, from the payload's exact
-    ints, with a "left out" badge when `left_out`. It also shows the echoed `row_filters`.
+    ints, with a "left out" badge when `left_out`. Above it are the filters counted, by row
+    name, and the echoed `row_filters` under them.
   - Before any line is placed, the table shows the kept cells with no filter.
 - **Continue** hands the filters on: one Filter per placed line, in row order, plus
-  `exclude_channels: [viability]` when "Leave the viability dye out of the clustering" is ticked.
-  The checkbox is ticked by default when a viability channel is chosen.
+  `exclude_channels: [viability]` when "Leave <the viability row's name> out of the clustering"
+  ("Leave DEAD out of the clustering" on the demo files) is ticked. The checkbox is ticked by
+  default when the viability row has a channel.
 - **Cluster form**:
   - The filters appear in the filter builder, visible and editable. The dye is unticked in the
     channel checkboxes, with a note that it was excluded.
@@ -371,8 +407,12 @@ with **Skip** and **Continue**. Skip goes to the cluster form and adds nothing.
 ### Web (W)
 - W14 Live cells sits between Populations and Cluster, with Skip. The dropdowns start on the
   suggestions. An ambiguous or empty suggestion shows its note. "None" is offered, and every
-  channel but Time. "Add a channel" adds removable rows, up to one per channel offered, and
-  a channel one row holds is disabled in the others.
+  marker channel: no forward or side scatter and no Time, and a note instead of dropdowns when
+  that leaves none, with a one-line intro. "Add a channel" adds removable rows, up to one per
+  channel offered, and a channel one row holds is disabled in the others. Each row is named
+  after its channel's marker, or after its role or place while on "None", and no two rows share
+  a name. A role row's suggestion note shows only while it is on "None"; the viability row on a
+  channel says it is the dye's row.
 - W15 Bars are on the arcsinh axis of the channel's own cofactor with raw tick labels, and
   below/above are shown. No line appears before a click. The line drags, is clamped to
   `[lo, hi]`, and shows `cofactor * sinh(t)`, with that cofactor, to 4 significant digits. A
@@ -380,7 +420,8 @@ with **Skip** and **Continue**. Skip goes to the cluster form and adds nothing.
 - W16 Keep below / keep above per row: viability starts below, CD45 and added rows above.
   Switching re-counts.
 - W17 Counts go out 300 ms after the last drag, typed value or switch, and stale responses are
-  dropped. The per-file table uses the payload's exact ints and the left-out badge.
+  dropped. The per-file table uses the payload's exact ints and the left-out badge, under the
+  filters counted by row name and the echoed specs.
 - W18 Continue puts the filters in the cluster form's filter builder, editable, and unticks the
   dye. The flow run request carries them, as `channels: null` + `exclude_channels`, or explicit
   channels + `[]` after the ticks were edited.

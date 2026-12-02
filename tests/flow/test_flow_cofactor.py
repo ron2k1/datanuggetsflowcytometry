@@ -219,6 +219,7 @@ def test_only_auto_reads_the_files_once_more(tmp_path, cofactor, reads, tallied)
         ("scale", 1),
         ("scale", 2),
         ("scale", None),
+        ("nuggets", None),
         ("nuggets", 1),
         ("nuggets", 2),
         ("cluster", None),

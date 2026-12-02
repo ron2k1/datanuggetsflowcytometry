@@ -3,7 +3,7 @@
 // through emit/subscribe with the names in events.js. Payload caches live here so tabs of one
 // run share one download.
 import { api } from './api/index.js';
-import { STORAGE, DRAWER_MAX_PX, K_FALLBACK_MAX } from './config.js';
+import { STORAGE, DRAWER_MAX_PX, K_FALLBACK_MAX, REPORT_COMPARISONS_FALLBACK } from './config.js';
 import { groupDatasets } from './datasets.js';
 import { EV } from './events.js';
 import { clock } from './format.js';
@@ -15,7 +15,7 @@ function terminalPref() {
 
 export const S = {
   config: null,
-  ws: { uploads: [], gates: [], runs: [], jobs: [], datasets: [] },
+  ws: { uploads: [], gates: [], runs: [], jobs: [], datasets: [], reports: [] },
   localUploads: [],              // fixture mode: files read in this tab
   inflight: [],                  // uploads on their way: {name, bytes, p, err}
   lastBatch: [],                 // ids of the last batch of uploads, ticked when a gate form opens
@@ -62,6 +62,15 @@ export const fcsUploads = () => allUploads().filter(u => u.kind === 'fcs');
 // The FCS uploads' datasets (shared/datasets.js), with the names the workspace gives them.
 export const datasets = () => groupDatasets(fcsUploads(), S.ws.datasets);
 export const datasetOf = uid => datasets().find(d => d.files.some(u => u.id === uid)) || null;
+// A dataset's tab key, 'dataset:<n>': n numbers each set of colour channels the page has met, so
+// a tab stays on its dataset through a rename, its files coming and going and a workspace reload.
+// The numbers last as long as the page, as its tabs do.
+const datasetNums = new Map();
+export function datasetTab(d) {
+  if (!datasetNums.has(d.key)) datasetNums.set(d.key, String(datasetNums.size + 1));
+  return `dataset:${datasetNums.get(d.key)}`;
+}
+export const datasetByTab = key => datasets().find(d => datasetNums.get(d.key) === idOf(key)) || null;
 export const flowRuns = () => S.ws.runs.filter(r => r.kind === 'flow');
 export const flowJobs = () => S.ws.jobs.filter(j => j.kind !== 'general');
 // A job that made a gate. Live-cells jobs carry their gate's id too, so gate_id alone is not enough.
@@ -74,24 +83,45 @@ export function gateLog(gid) {
   return j ? { path: `job ${j.id} · gate ${gid}`, lines: j.log_tail } : null;
 }
 export const kMax = () => (S.config && S.config.limits && S.config.limits.k_max) || K_FALLBACK_MAX;
+export const reportsMax = () => (S.config && S.config.limits && S.config.limits.report_comparisons_max) || REPORT_COMPARISONS_FALLBACK;
+// A run's reports (features/report), oldest first; a server from before reports lists none.
+export const reportsOf = rid => (S.ws.reports || []).filter(p => p.run_id === rid);
+export const reportOfJob = jid => (S.ws.reports || []).find(p => p.job === jid) || null;
 export const caps = () => (S.config && S.config.caps) || null;
 
 // How many dataset names have been saved: a reload that a save overtook keeps the save's names,
 // since the server answered the reload before it kept them. deleted holds the deletes done, in
 // order, by tab key ('upload:u3', 'gate:g1'): a reload that a delete overtook leaves the item out,
 // since the server may have answered before it deleted it. A page makes few deletes, so all stay.
+// A reload closes the tabs of datasets it no longer has.
 let namesSaved = 0;
 const deleted = [];
 const deletedSince = n => new Set(deleted.slice(n));
+// The reports a POST made, in order: a reload the POST overtook keeps the ones it lacks.
+const reportsAdded = [];
 export async function loadWorkspace() {
-  const saves = namesSaved, dels = deleted.length;
+  const saves = namesSaved, dels = deleted.length, adds = reportsAdded.length;
   const ws = await api.workspace();
   const gone = deletedSince(dels);
   const keep = (list, kind) => (gone.size && list ? list.filter(x => !gone.has(`${kind}:${x.id}`)) : list);
+  const reports = keep(ws.reports || [], 'report');
+  for (const p of reportsAdded.slice(adds)) if (!reports.some(x => x.id === p.id) && !gone.has(`report:${p.id}`)) reports.push(p);
   // A server that keeps no names leaves them out.
-  S.ws = { ...ws, uploads: keep(ws.uploads, 'upload'), gates: keep(ws.gates, 'gate'),
+  S.ws = { ...ws, uploads: keep(ws.uploads, 'upload'), gates: keep(ws.gates, 'gate'), reports,
     datasets: saves === namesSaved ? ws.datasets || [] : S.ws.datasets };
+  closeGoneDatasets();
   return S.ws;
+}
+// A report a POST /runs/{rid}/reports made (its job is queued), added to the workspace.
+export function addReport(p) {
+  reportsAdded.push(p);
+  upsert('reports', p);
+}
+// Deletes a report (DELETE /runs/{rid}/reports/{pid}); the server refuses one still being made.
+export async function deleteReport(rid, pid) {
+  await api.deleteReport(rid, pid);
+  deleted.push(`report:${pid}`);
+  S.ws.reports = (S.ws.reports || []).filter(p => p.id !== pid);
 }
 // Names a set of colour channels (POST /datasets; a blank name removes its name) and keeps the
 // names the server answers with in the workspace as it is when they arrive.
@@ -109,14 +139,18 @@ function closeTabs(gone) {
   T.open.filter(gone).forEach(k => { delete S.view[k]; });
   T.open = T.open.filter(k => !gone(k));
 }
-// Deletes an upload (DELETE /uploads/{uid}) and closes its tab. The server refuses a file a gate
-// uses (409), in its own words; nothing else changes with the file, so the workspace drops just it.
+// Closes the tabs of datasets that have no file left.
+const closeGoneDatasets = () => closeTabs(key => kindOf(key) === 'dataset' && !datasetByTab(key));
+// Deletes an upload (DELETE /uploads/{uid}) and closes its tab, and its dataset's when it was the
+// last file. The server refuses a file a gate uses (409), in its own words; nothing else changes
+// with the file, so the workspace drops just it.
 export async function deleteUpload(uid) {
   await api.deleteUpload(uid);
   deleted.push(`upload:${uid}`);
   S.ws.uploads = S.ws.uploads.filter(u => u.id !== uid);
   S.localUploads = S.localUploads.filter(u => u.id !== uid);
   closeTabs(key => kindOf(key) === 'upload' && idOf(key) === uid);
+  closeGoneDatasets();
 }
 // Deletes a gate (DELETE /flow/gates/{gid}) and closes its tab and its figures'. The server
 // refuses while the gate's job, a run from it or a live-cells set of it is on its way; its runs

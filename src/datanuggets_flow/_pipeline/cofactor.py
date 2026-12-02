@@ -75,6 +75,19 @@ class NegativeTally:
             self.negative[j] += len(below)
             self.counts[j] += np.bincount(_bins(-below), minlength=BINS + 2)
 
+    def merge(self, other: NegativeTally) -> None:
+        """Adds other's counts, another tally of the same channels, as if its cells had been
+        added here: the counts are whole numbers, so tallies made apart and merged in any order
+        give the same counts."""
+        if other.counts.shape != self.counts.shape:
+            raise ValueError(
+                f"the tally takes cells by {len(self.cells)} channels, not a tally of "
+                f"{len(other.cells)}"
+            )
+        self.cells += other.cells
+        self.negative += other.negative
+        self.counts += other.counts
+
 
 def auto_cofactor(tally: NegativeTally) -> Cofactor:
     """The auto cofactor of the cells tally counted, per channel: the share f of its cells below

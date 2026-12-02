@@ -160,11 +160,16 @@ EXTRA = [
 def page(tmp_path_factory):
     """page(body) boots the page, runs body as an async function with S, emit, EV, api, $ and the
     helpers above in scope, and returns what it returns, through JSON."""
-    root = tmp_path_factory.mktemp("web")
+    return build_page(tmp_path_factory.mktemp("web"))
+
+
+def build_page(root: Path, real: tuple[str, ...] = REAL):
+    """The page runner on a copy of app/web in root, with the features in real real and every
+    other feature a stub."""
     shutil.copytree(WEB / "shared", root / "shared")
     shutil.copyfile(WEB / "main.js", root / "main.js")
     for feature in (WEB / "features").iterdir():
-        if feature.name in REAL:
+        if feature.name in real:
             shutil.copytree(feature, root / "features" / feature.name)
         elif feature.is_dir():
             (root / "features" / feature.name).mkdir(parents=True)
@@ -201,11 +206,11 @@ def test_the_explorer_lists_the_uploads_by_dataset(page):
     tooltip gives its colour channels and what it lacks or adds against the largest dataset, and
     a mark warns when stains differ between its files. A dataset with no colour channel has no
     channels to name it by, so it has no rename button. Each file has a delete button. The foot
-    still counts uploads."""
+    still counts uploads. Its chevron folds it."""
     got = page(
         "const ds = rows(), titles = $('#tree').findAll('tree-item').filter(k => k.find('k-folder'))"
         ".map(k => k.find('tree-row').attrs.title);"
-        " item('Dataset 1').find('tree-row').click();"
+        " item('Dataset 1').find('tree-chev').click();"
         " return [ds, titles, rows().map(r => r[1]), $('#ex-foot').textContent];"
     )
     shown, titles, folded, foot = got

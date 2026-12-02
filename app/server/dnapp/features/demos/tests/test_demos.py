@@ -16,6 +16,9 @@ def test_demos(make_client, fcs_202, tmp_path):
     c = make_client(sub="d")
     demo = c.app.state.dn.settings.demo_dir
     assert c.get(f"{API}/demos").json() == {"demos": []}
+    ws = c.get(f"{API}/workspace").json()
+    assert all(ws[kind] == [] for kind in ("uploads", "datasets", "gates", "runs", "jobs"))
+    assert_error(c.post(f"{API}/demos/pbmc/load"), 404, "not_found")
     (demo / "data").mkdir(parents=True)
     (demo / "data" / "202.fcs").write_bytes(fcs_202.read_bytes())
     credit = "Kreutmair and Unger (2026), Zenodo. 50,000 events of its 202.fcs."
@@ -78,9 +81,8 @@ def test_demos(make_client, fcs_202, tmp_path):
     assert_error(c.post(f"{API}/demos/nope/load"), 404, "not_found")
 
 
-def test_the_shipped_demos_are_fcs_only():
-    """The app is flow only, so the image ships the PBMC demo and no CSV one; its files sit in
-    data/ only once fetched, so this reads the manifest, not the folder."""
+def test_development_demos_are_fcs_only():
+    """Development demos are fetched separately; Docker images contain no datasets."""
     shipped = json.loads((DEFAULT_DEMO_DIR / "manifest.json").read_text(encoding="utf-8"))
     assert [d["id"] for d in shipped["demos"]] == ["pbmc"]
     for d in shipped["demos"]:
@@ -88,7 +90,7 @@ def test_the_shipped_demos_are_fcs_only():
     assert not list((DEFAULT_DEMO_DIR / "data").glob("*.csv"))
 
 
-def test_every_shipped_demo_carries_its_attribution():
+def test_every_development_demo_carries_its_attribution():
     """CC BY needs the credit, the license and a link to it wherever the data are shown, and the
     demo card shows what /demos sends. The PBMC files are four of a Zenodo record's 44, so the
     credit names its authors and its DOI, and says the use is not endorsed."""

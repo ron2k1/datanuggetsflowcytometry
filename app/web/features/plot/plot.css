@@ -37,6 +37,10 @@
 .sec.inline h4 { margin: 0; }
 .sec.inline .seg.full { flex: 1 1 150px; width: auto; }
 .inspector .seg button { height: 24px; font-size: 12px; padding: 0 8px; }
+/* The Points switch: 'Sampled cells (8,000 of 107,581)' is wider than half the inspector, so its
+   buttons wrap, balanced, before the brackets (inspector.js glues them), and grow together
+   rather than cut the count. */
+.inspector .seg.points button { white-space: normal; text-wrap: balance; height: auto; min-height: 24px; padding: 3px 8px; line-height: 1.25; }
 /* v3 review (2nd) F3: the xs size has to out-rank the inspector's own seg rule above. */
 .inspector .seg.xs { padding: 1px; }
 .inspector .seg.xs button { height: 22px; padding: 0 7px; font-size: 11.5px; }
@@ -141,6 +145,8 @@ details[open] > .run-sum svg { transform: rotate(90deg); }
 .pc-axis { display: inline-block; margin-right: 5px; padding: 0 4px; border: 1px solid currentColor; border-radius: 3px; font-family: var(--mono); font-size: 10px; line-height: 13px; color: var(--accent); }
 .pc-note { font-size: 11.5px; line-height: 1.45; margin: 10px 0; }
 .pc-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+/* R2.2: after a resize, until the cursor moves, the plot shows no hover label (view.js). */
+.pv-stale .hoverlayer, .pv-stale .hovertext { display: none; }
 
 @media (max-width: 1080px) {
   .plotview { grid-template-columns: minmax(0, 1fr) 280px; }

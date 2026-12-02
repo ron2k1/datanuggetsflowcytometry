@@ -16,7 +16,10 @@ and a hover or click on it is one on its point: Plotly's 3D scene hovers whateve
 the pointer, ring included, so a ring without a hover of its own left its point and the points
 close around it with no hover and no click.
 
-The card names the point and where it came from:
+The card names the point and where it came from, and under its name gives its cluster, then the
+cluster's cells in the point's file and their share of that file's kept cells (`In this file: 479
+of 26,878 kept cells (of 71,106 events) · 1.8%`), then its cells in the run and their share of the
+run's kept cells, each line labelled and exact in both views:
 
 - A nugget: its number within its file (nuggets are numbered per file, from 1), its cluster, its
   file and group, and its cells (the nugget's weight).
@@ -31,7 +34,9 @@ Then one row per marker, in the run's channel order:
 | In the file | `c x sinh(plotted)`, the value back on the scale of the .fcs file's values |
 | c | the channel's cofactor, shown when the run picked one per channel (auto) |
 
-The run clusters `arcsinh(x / c)` of the events as flowio reads them from the file, uncompensated,
+The run clusters `arcsinh(x / c)` of the events as flowio reads them from the file, with no
+compensation of its own (values a file holds compensated, such as FlowJo's FJComp channels, stay
+compensated),
 and the payload undoes the Scale stage, so for a cell **In the file** is the value the run read
 for that event. For a nugget it is the nugget's center put back on that scale; the nugget's cells
 spread around it.
@@ -49,9 +54,9 @@ column.
 **Copy** puts the table on the clipboard as tab-separated text, with each channel's full name and
 cofactor. **Box plots of cluster N** opens the cluster's box plots. The card stays while the view,
 the axes or the zoom change, and shuts with its close button, Esc, or a switch between Nuggets and
-Cells (a row of one is not a row of the other). It sits between the plot and the inspector on a
-window wider than 1,400 px; at 1,400 px or narrower it covers the inspector, and in the one-column
-phone layout it follows the plot.
+Sampled cells (a row of one is not a row of the other). It sits between the plot and the
+inspector on a window wider than 1,400 px; at 1,400 px or narrower it covers the inspector, and
+in the one-column phone layout it follows the plot.
 
 ## Opening the box plots
 
@@ -94,19 +99,24 @@ the run's, hollow, last.
 
 **The numbers.** Every box carries its numbers four ways:
 
-- Beside it, in a column at the chart's right edge: its median, then its quartiles in brackets,
-  to three significant digits, or as whole numbers from 100 up (`1.23 [0.812, 1.6]`,
-  `-0.0457 [-1.23, 12,346]`).
-- Its sampled cells: `n` in the markers chart's key (every marker's cluster box is drawn from the
-  same cells, and so is every rest box), and in brackets after each row's name in the one-marker
-  chart.
-- Hovering it shows a label with its name, median, quartiles, whiskers and sampled cells to four
-  significant digits. Plotly's own box hover labels each of the five numbers separately and piles
+- Beside it, in a column at the chart's right edge headed **Median [Q1, Q3]**: its median, then
+  its quartiles in brackets, to three significant digits, or as whole numbers from 100 up
+  (`1.23 [0.812, 1.6]`, `-0.0457 [-1.23, 12,346]`). In the markers chart each marker has two
+  lines, the cluster's in dark ink above the rest's in grey, as its boxes sit.
+- Its cells, exact from the nugget weights as in the header: in the markers chart's key, and in
+  brackets after each row's name in the one-marker chart, under the head **Name (cells ·
+  sampled)**. The sampled cells its box is drawn from come second, beside them: in those
+  brackets, in the note under the markers chart (`745 sampled of the cluster's 6,782 cells, ...`;
+  every marker's cluster box is drawn from the same cells, and so is every rest box), and in the
+  one-marker table's Sampled column.
+- Hovering it shows a label with its name, median, quartiles and whiskers to four significant
+  digits, then its cells and its sampled cells (`6,782 cells · 745 sampled`). Plotly's own box
+  hover labels each of the five numbers separately and piles
   them on a horizontal box, so the boxes take no hover; `BOX_HOVER_POINTS` (24) invisible points
   along each box, whisker to whisker, carry its label and its click.
 - A table under each box chart: per marker the cluster's and the rest's median and Q1 to Q3, and
-  for the picked marker each row's cells, median, Q1 to Q3 and whiskers. A row with too few cells
-  for a box shows its count and a dash.
+  for the picked marker each row's cells (exact), sampled cells, median, Q1 to Q3 and whiskers. A
+  row with too few sampled cells for a box shows its counts and a dash.
 
 Hovering a box also writes its numbers in the line under its chart; with the pointer off the
 chart, that line shows the picked marker. The line stays at the foot of the window while the
@@ -132,7 +142,8 @@ the same weights, so a marker's two boxes are on one footing.
   them are not drawn. An interpolated quartile can sit in a gap with no value between it and its
   fence; that whisker then stays at the box edge rather than pointing into the box.
 - A box needs at least `BOX_MIN_CELLS` sampled cells (5). A group with fewer draws no box; its
-  label still shows its count and a note names it. A rest with fewer (a run of one cluster) draws no
+  label still shows its cells, the table its sampled count, and a note names it. A rest with
+  fewer (a run of one cluster) draws no
   rest boxes and no arrows.
 - A run made with `cells_per_file = 0` has no `cells.csv`; the tab shows the counts and says why
   it has no boxes.

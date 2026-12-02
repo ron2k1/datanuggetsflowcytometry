@@ -807,3 +807,25 @@ def test_too_few_nuggets_for_k_fails_the_job_naming_dn_num2(flow):
     assert "lower k or increase dn_num2" in err["message"], err
     need = "two nuggets in use per cluster: k = 12 needs 24, and the kept cells fill 20"
     assert need in err["message"], err
+
+
+def test_a_flow_job_is_told_how_many_jobs_the_server_runs_at_once(flow, tmp_path):
+    """POST /flow/runs gives the job the server's workers, the jobs it runs at once (DN_WORKERS),
+    for the job to hold its part of the files-at-once memory share
+    (test_flow_files_at_once): here a server of two workers on a copy of the done gate."""
+    import shutil
+
+    from testkit import make_settings, new_client
+
+    _, settings, _, _ = flow
+    two = make_settings(tmp_path, workers=2)
+    shutil.copytree(settings.data_dir, two.data_dir)
+    with new_client(two) as c:
+        body = {"gate_id": "g1", "pops": [[1], [1]], **SMALL, "tsne": False}
+        r = c.post(f"{API}/flow/runs", json=body)
+        assert r.status_code == 202, r.text
+        jid = r.json()["job"]["id"]
+        job = next(j for j in c.app.state.dn.jobs.jobs.values() if j.record["id"] == jid)
+        assert job.spec["jobs_at_once"] == 2
+        c.post(f"{API}/jobs/{jid}/cancel")
+        assert wait_job(c, jid)["status"] in ("cancelled", "done")
