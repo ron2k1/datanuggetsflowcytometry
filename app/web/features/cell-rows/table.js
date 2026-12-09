@@ -11,7 +11,7 @@ export const FROM0 = {
 };
 // What the values under "In the file" are: flowio's read, as the run read them, which is not
 // always the DATA segment's number (a channel's note says where it differs).
-const READ = 'Each channel’s value as flowio reads it from the .fcs file, as the run read it: a channel stored on a log scale ($PnE) is decoded, a gain ($PnG) divided out, and a Time channel multiplied by $TIMESTEP. A channel marked * had its values changed so; its title says how.';
+const READ = 'Each channel’s value as flowio reads it from the .fcs file, as the run read it: a channel stored on a log scale ($PnE) is decoded, a gain ($PnG) divided out, and a Time channel multiplied by $TIMESTEP. A channel marked * had its values changed so; its title says how. In a file stored as integers or 32-bit floats, a Time value shows as its stored value times $TIMESTEP worked in decimal where that is exact (1036 × 0.0001 shows 0.1036, where flowio gives 0.10360000000000001).';
 const SHA = 12;  // hex digits of a file's SHA-256 the head shows; the CSV has all 64
 
 const fileOf = (p, n) => p.files.find(f => f.number === n) || null;

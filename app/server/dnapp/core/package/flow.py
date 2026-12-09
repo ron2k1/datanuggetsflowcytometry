@@ -229,26 +229,35 @@ def file_check(path: Path, size: int, sha256: str) -> str:
 
 def fcs_header(path: Path) -> dict:
     """What a file's TEXT segment says about the values flowio's preprocess gives (no event is
-    read): its $FIL, whether it has a spillover matrix, and for each channel in order a note
-    where preprocess changes the value the DATA segment holds (a $PnE log scale decoded, a $PnG
-    gain divided out, a Time channel times $TIMESTEP), or None where it changes nothing."""
+    read): its $FIL, whether it has a spillover matrix, for each channel in order a note where
+    preprocess changes the value the DATA segment holds (a $PnE log scale decoded, a $PnG gain
+    divided out, a Time channel times $TIMESTEP), or None where it changes nothing. Also its
+    $DATATYPE ("datatype"), and the Time channel whose value is its stored value times $TIMESTEP:
+    its index ("time") and $TIMESTEP as written ("timestep"), both None when preprocess scales
+    no Time channel or decodes it from a log scale after scaling it."""
     import flowio
 
     fd = flowio.FlowData(str(path), only_text=True)
     text = {str(k).lower().lstrip("$"): str(v).strip() for k, v in fd.text.items()}
     step = text.get("timestep", "")
+    scaled = fd.time_index is not None and bool(step) and float(step) != 1.0
     notes: list[str | None] = []
+    time = None
     for k in sorted(fd.channels):  # flowio's own parse, in the order as_array does it
         said = []
-        if k - 1 == fd.time_index and step and float(step) != 1.0:
+        log = fd.channels[k]["pne"][0] > 0
+        if k - 1 == fd.time_index and scaled:
             said.append(f"times $TIMESTEP {step}")
-        if fd.channels[k]["pne"][0] > 0:
+            time = None if log else fd.time_index
+        if log:
             said.append(f"$P{k}E {text.get(f'p{k}e')}: stored on a log scale, decoded to linear")
         if fd.channels[k]["png"] not in (0, 1.0):
             said.append(f"divided by $P{k}G {text.get(f'p{k}g')}")
         notes.append("; ".join(said) or None)
     spill = text.get("spillover") or text.get("spill") or ""
-    return {"fil": text.get("fil") or None, "spillover": bool(spill), "notes": notes}
+    return {"fil": text.get("fil") or None, "spillover": bool(spill), "notes": notes,
+            "datatype": text.get("datatype", "").upper(), "time": time,
+            "timestep": None if time is None else step}  # fmt: skip
 
 
 def center_method(settings: Mapping) -> str:

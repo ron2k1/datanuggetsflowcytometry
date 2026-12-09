@@ -43,6 +43,19 @@ multiplies a Time channel by `$TIMESTEP`. A channel changed so is marked `*`, it
 says how, as in `times $TIMESTEP 0.0001`, `divided by $P7G 2.0` or
 `$P5E 4,1: stored on a log scale, decoded to linear`, and a note under the table repeats each.
 Another reader's raw channel values can differ on those channels; the event is the same one.
+In a file stored as integers or 32-bit floats (`$DATATYPE I` or `F`) the table works a Time
+channel's product out in decimal: the stored value (a whole number as itself, a float32 fraction
+as its shortest decimal) times `$TIMESTEP` as the header writes it. So 1036 ticks at 0.0001 read
+0.1036, where flowio's float64 product is 0.10360000000000001, and a float32 file's 0.1 at 0.01
+reads 0.001, not 0.0010000000149011613. The stored value is found again from flowio's product:
+the integer, or in an `F` file the float32, that times the step gives the product back bit for
+bit, which no other integer or float32 does. A value keeps flowio's product when its stored
+value isn't found so, when the decimal product needs more than a float64's 53 bits before its
+one rounding, or when the Time channel is also on a log scale (decoded after the scaling); so
+does every value under a step that isn't a positive decimal of at most 16 digits and 22 places,
+and every value of a `$DATATYPE D` file, where a float64 a few ulps off a whole number gives the
+whole number's product and the stored value can't be told from it. The arcsinh and the distance
+keep flowio's product, as the run did.
 The app applies no compensation of its own: values a file holds compensated, such as FlowJo's
 FJComp channels, stay compensated, and values it holds uncompensated stay so. A file with a
 spillover matrix says so on its line above the table.
@@ -59,7 +72,8 @@ The run's record is its output files: `events_N.csv` for every cell's nugget and
 `cells.csv` for the values of the cells it samples. The table recomputes its values from the file
 each time it fills, and a test holds them to that record: for every cell `cells.csv` samples, the
 table's arcsinh values equal `cells.csv`'s as float64 (it writes the shortest text that reads back
-as the same number), and its file values equal flowio's read. That holds where the run was made:
+as the same number), and its file values equal flowio's read (that file has no Time channel; a
+unit test holds Time to the decimal product). That holds where the run was made:
 the arcsinh comes from the platform's math library, so a run made on one platform (the app's
 Linux image, say) and opened on another (a Mac) can differ from `cells.csv` in the last bit or
 two of a value, about 1e-16 of it. A file stored as 32-bit floats (`$DATATYPE F`) shows each
@@ -259,7 +273,8 @@ box plots tab's part still show, with their exact counts, and open the tab.
   its CSV and its nugget's table equal to `cells.csv`'s and its file values to flowio's read; a
   nugget's table reading only its own cells, admitted on them within the read's part of the
   memory share, and each `events_N.csv` read once a table, not again for a kept one's pages or CSV;
-  flowio's preprocess notes and the spillover flag on a written file; the distance in the
+  flowio's preprocess notes and the spillover flag on a written file, and the Time channel and
+  step `fcs_header` names (none for a log-scale Time or `$TIMESTEP` 1); the distance in the
   assignment space, each cell's own nugget its nearest center or one as near to 1e-12 relative
   (the lowest index on a tie, as the package's `nearest_index` takes, which is private to the
   library and so not imported); a mean run's text and no tag; sorts, pages, the file filter and
@@ -270,9 +285,13 @@ box plots tab's part still show, with their exact counts, and open the tab.
   when its gate is gone or disagrees; each refusal naming the file by its upload.
 - `app/server/dnapp/features/cellrows/tests/test_cellrows_unit.py`: the caps, the sort keys and
   their ties, the number formats, each file's values by its own float32 check on a page and in
-  the CSV, the Scale stage's three shapes in run.json, the CSV's formula guard, a page cut from a
-  sorted table, every cell at a center tagged with the tie, the cache's bytes and a deleted run,
-  `sources.json` round trips, `file_check`, the center method as the package loads it.
+  the CSV, a Time channel worked in decimal (an integer file's ticks, a float32 file's values,
+  a `$DATATYPE D` file's left as flowio's, a product too long to hold exactly, the steps refused,
+  and seeded ticks and float32s against Python's `Decimal`) and `read_file` giving it so while
+  its arcsinh keeps flowio's product, the Scale stage's three shapes in run.json, the
+  CSV's formula guard, a page cut from a sorted table, every cell at a center tagged with the
+  tie, the cache's bytes and a deleted run, `sources.json` round trips, `file_check`, the center
+  method as the package loads it.
 - `app/tests/test_flow_files_at_once.py`: `flow.read_memory`, which admits a table's read, giving
   the memory share split between the readers it is asked for.
 - `app/tests/test_cell_rows_web.py` draws the tab in Node from the server's answers: a cluster's

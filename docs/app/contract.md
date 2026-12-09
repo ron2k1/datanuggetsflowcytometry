@@ -844,7 +844,9 @@ index in `arcsinh` (null when not clustered or under transform none), and `note`
 preprocess did to its values (`$PnE`, `$PnG`, `$TIMESTEP`) or null. `rows` are column arrays
 over the page: `center` a cell's count of cells at its nugget's center (0 for a cell elsewhere),
 null under center method `mean`; `fcs` follows `channels` and `arcsinh` follows `arcsinh`, float32
-files' values as their shortest float32 decimal, a value that is not a number as null.
+files' values as their shortest float32 decimal, a Time channel `$TIMESTEP` scales, in a
+`$DATATYPE I` or `F` file, as its stored value times `$TIMESTEP` worked in decimal where that is
+exact (cell-rows.md), a value that is not a number as null.
 `source` says whether the record of the files is the run's `sources.json` or, for a run made
 before runs wrote it, its gate's gates.json.
 
