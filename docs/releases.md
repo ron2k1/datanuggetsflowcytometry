@@ -1,5 +1,13 @@
 # Release notes
 
+## 0.1.0a8
+
+This release fixes how the cells table shows a Time channel. It's on PyPI as `datanuggets-flow==0.1.0a8` and is the app image `ghcr.io/ron2k1/datanuggets-flow:0.1.0a8`. The `datanuggets` library and the dependencies are those of 0.1.0a3.
+
+### App
+
+- In a file stored as integers or 32-bit floats (`$DATATYPE I` or `F`), the cells table and its CSV show a Time channel that `$TIMESTEP` scales as its stored value times `$TIMESTEP`, worked in decimal: 1036 ticks at 0.0001 read 0.1036, where the table showed flowio's float64 product 0.10360000000000001, and a float32 file's 0.1 at 0.01 reads 0.001, not 0.0010000000149011613. The stored value is found again from flowio's product. A value it can't find exactly, or whose decimal product a float64 can't hold exactly, stays as flowio gives it, as do a Time channel also stored on a log scale and every Time value of a 64-bit float file. The arcsinh values and distances keep flowio's product, as the run did, so they still equal `cells.csv` ([docs/app/cell-rows.md](app/cell-rows.md)).
+
 ## 0.1.0a7
 
 This release works on several files at once, and the app opens each dataset in a tab of its own, puts cell counts first, lists a nugget's or a cluster's cells with where each is in its uploaded file, makes PDF reports of a run's clusters and ships its image with no datasets. It's on PyPI as `datanuggets-flow==0.1.0a7` and is the app image `ghcr.io/ron2k1/datanuggets-flow:0.1.0a7`. The `datanuggets` library and the dependencies are those of 0.1.0a3.

@@ -8,7 +8,9 @@ check."""
 from __future__ import annotations
 
 import hashlib
+import time
 from dataclasses import replace
+from decimal import Decimal
 from types import SimpleNamespace
 
 import numpy as np
@@ -76,6 +78,73 @@ def test_the_number_formats():
     assert values.csv_number(float("nan"), True) == "" == values.csv_number(float("nan"), False)
     assert values.full(np.array([[np.inf, 1.5]])) == [[None, 1.5]]
     assert values.float32_columns(np.empty((0, 3))).tolist() == [True, True, True]
+
+
+def test_a_time_channel_is_its_stored_value_times_timestep_in_decimal():
+    """flowio's preprocess gives stored value x float($TIMESTEP) in float64; the table shows the
+    stored value's shortest decimal times $TIMESTEP as the header writes it."""
+    # an integer file's ticks (Aurora's Time; one past float32's 2**24, as a 32-bit int file holds)
+    ticks = np.array([0, 1, 1036, 16777215, 123456789], dtype=float)
+    assert (ticks * 0.0001)[2] == 0.10360000000000001  # flowio's product
+    got = values.timestep_values(ticks * 0.0001, "0.0001", "I")
+    assert got.tolist() == [0.0, 0.0001, 0.1036, 1677.7215, 12345.6789]
+    # a float32 file's stored values (HIV 0001.FCS: Time 0.1 at $TIMESTEP 0.01)
+    stored = np.array([0.1, 12.34, 3.0], dtype=np.float32).astype(float)
+    assert values.timestep_values(stored * 0.01, "0.01", "F").tolist() == [0.001, 0.1234, 0.03]
+    # a $DATATYPE D file's value stays: its stored 0.10000000149011613 times 0.01 gives the
+    # float64 float32 0.1's does, and 4096567620.0000005 times 0.0001 the one 4096567620's does
+    near = np.array([0.10000000149011613 * 0.01])
+    assert near.tolist() == (stored[:1] * 0.01).tolist()
+    assert values.timestep_values(near, "0.01", "F").tolist() == [0.001]
+    assert values.timestep_values(near, "0.01", "D").tolist() == near.tolist()
+    whole = np.array([4096567620.0000005 * 0.0001])
+    assert whole.tolist() == [4096567620 * 0.0001]
+    assert values.timestep_values(whole, "0.0001", "I").tolist() == [409656.762]
+    assert values.timestep_values(whole, "0.0001", "D").tolist() == whole.tolist()
+    # a product past 2**53 before its rounding stays (tick 75 at a 15-digit step: worked as
+    # 75 x 123456789012345 in float64 it would be 92.59259175925877)
+    many = np.array([75 * 1.23456789012345])
+    assert values.timestep_values(many, "1.23456789012345", "I").tolist() == [92.59259175925875]
+    # so does a float32 whose shortest decimal needs more places than 10 ** 22 gives exactly
+    tiny = np.array([float(np.float32(1.2345678e-15)) * 0.01])
+    assert values.timestep_values(tiny, "0.01", "F").tolist() == tiny.tolist()
+    # a step written another way (CytoFLEX LX's 2E-5; 1E3)
+    assert values.timestep_values(np.array([3.0]) * 2e-05, " 2E-5 ", "I").tolist() == [6e-05]
+    assert values.timestep_values(np.array([3.0]) * 1e3, "1E3", "I").tolist() == [3000.0]
+    # NaN, and a value no stored value times the step gives, stay as they are
+    odd = np.array([np.nan, 0.123456789123])
+    assert np.array_equal(values.timestep_values(odd, "0.0001", "F"), odd, equal_nan=True)
+    # a step that is not a positive number, or not an exact one (past 16 digits or 22 places,
+    # or past what a float64 holds) changes nothing, and raises nothing
+    for step in ("0", "-0.01", "x", "", "nan", "inf", "2e308", "1e309", "1e1000000", "1e-30",
+                 "0.12345678901234567"):  # fmt: skip
+        assert values.timestep_values(ticks, step, "I").tolist() == ticks.tolist(), step
+    start = time.perf_counter()  # read from its digits, never built as an integer
+    assert values.timestep_values(ticks, "1e100000000", "I").tolist() == ticks.tolist()
+    assert time.perf_counter() - start < 1.0
+
+
+def test_every_time_value_it_changes_is_the_decimal_product():
+    """Against Python's Decimal on seeded ticks (an I file's, up to 2**32) and float32s (an F
+    file's, 2**-32 to 2**31 of either sign): each value is the stored value (a whole number as
+    itself, a float32 as its shortest decimal) times the step, rounded once, or flowio's."""
+    rng = np.random.default_rng(8)
+    ticks = rng.integers(0, 2**32, 4000).astype(float)
+    bits = rng.integers(0x2F800000, 0x4F000000, 4000).astype(np.uint32)
+    f32 = bits.view(np.float32).astype(float) * rng.choice([-1.0, 1.0], 4000)
+
+    def text(x: float, kind: str) -> str:
+        return str(int(x)) if kind == "I" or x == int(x) else str(np.float32(x))
+
+    exact = 0
+    for step in ("0.01", "0.0001", "2E-5", "0.000976563", "0.5", "1.23456789012345"):
+        for stored, kind in ((ticks, "I"), (f32, "F")):
+            flowio = stored * float(step)
+            got = values.timestep_values(flowio, step, kind)
+            want = np.array([float(Decimal(text(x, kind)) * Decimal(step)) for x in stored])
+            assert np.all((got == want) | (got == flowio)), (step, kind)
+            exact += int(((got == want) & (got != flowio)).sum())
+    assert exact > 20000  # most of the 48,000 change, so the check above is not vacuous
 
 
 def test_scale_of_reads_the_stage_only_when_recorded():
@@ -185,6 +254,34 @@ def test_each_file_writes_its_values_by_its_own_float32_check(tmp_path):
         "0.1",
         "2.0",
     ]
+
+
+def test_a_time_channel_reads_as_its_stored_value_times_timestep(tmp_path):
+    """read_file gives a Time channel as its stored ticks times $TIMESTEP worked in decimal, as
+    the table shows, sorts and writes it; the arcsinh and the distance, had the run clustered
+    Time, take flowio's float64 product as the run did."""
+    from types import SimpleNamespace
+
+    import flowio
+
+    ticks = np.array([[1036.0, 4.0, 100.0], [7.0, 8.0, 300.0], [123.0, 6.0, 200.0]])
+    path = tmp_path / "t.fcs"
+    with path.open("wb") as f:
+        flowio.create_fcs(
+            f, ticks.ravel(), ["Time", "A", "B"], metadata_dict={"timestep": "0.0001"}
+        )
+    run = replace(make_run(tmp_path), channels=["Time", "A"], labels=["t (Time)", "a (A)"])
+    pd.DataFrame({"nugget0": [0], "t (Time)": [0.0], "a (A)": [0.0], "weight": [3],
+                  "cluster": [1]}).to_csv(tmp_path / "nuggets_1.csv", index=False)  # fmt: skip
+    src = {"number": 1, "name": "t.fcs", "upload": "u1", "n_events": 3, "pnn": ["Time", "A", "B"],
+           "pns": ["", "", ""]}  # fmt: skip
+    rows = (np.array([0, 1, 2]), np.zeros(3, dtype=np.int64), np.ones(3, dtype=np.int64))
+    got = CellRows(SimpleNamespace(workers=1)).read_file(run, src, path, ["B", "Time", "A"], rows)
+    assert got["fcs"][:, 1].tolist() == [0.1036, 0.0007, 0.0123]
+    assert got["fcs"][:, [0, 2]].tolist() == ticks[:, [2, 1]].tolist()
+    product = ticks[:, 0] * 0.0001  # flowio's: 0.10360000000000001 for the first
+    assert product[0] != 0.1036
+    assert got["arcsinh"][:, 0].tolist() == np.arcsinh(product / 5.0).tolist()
 
 
 def test_every_cell_at_a_center_is_tagged_with_the_tie(tmp_path):

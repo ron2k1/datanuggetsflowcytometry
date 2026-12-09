@@ -36,7 +36,7 @@ from dnapp.core.payload import read_csv, read_json
 from dnapp.core.run_outputs import clusters, kept_files
 from dnapp.core.state import State
 from dnapp.core.workspace import Workspace
-from dnapp.features.cellrows.values import float32_columns, scale_of
+from dnapp.features.cellrows.values import float32_columns, scale_of, timestep_values
 
 KIND = "cellrows"
 INDEX_BYTES = 6 * 8  # a row's file, event0, nugget0, cluster, distance and center
@@ -381,6 +381,12 @@ class CellRows:
             head = flow.fcs_header(path)
         except Exception:  # noqa: BLE001  the values were read; the header's notes are extras
             head = {"fil": None, "spillover": False, "notes": [None] * len(pnn)}
+        # Time as its stored value x $TIMESTEP in decimal (values.timestep_values), set after x was
+        # copied out, so the arcsinh and the distance keep flowio's float64 product as the run did
+        t = head.get("time")
+        if t is not None and t < len(pnn) and pnn[t] in columns:
+            j = columns.index(pnn[t])
+            values[:, j] = timestep_values(values[:, j], head["timestep"], head["datatype"])
         return {
             "fcs": values,
             "arcsinh": arcs if run.cof is not None else np.empty((len(event0), 0)),

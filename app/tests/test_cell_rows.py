@@ -321,10 +321,39 @@ def test_fcs_values_are_the_ones_flowio_preprocess_gives(tmp_path):
     head = flow.fcs_header(path)
     assert head["fil"] == "run7.fcs" and head["spillover"] is True
     assert head["notes"] == ["times $TIMESTEP 0.01", "divided by $P2G 2.0", None]
+    # the step as written, Time's index and the file's $DATATYPE, for the table to work Time out
+    assert (head["timestep"], head["time"], head["datatype"]) == ("0.01", 0, "F")
     values, spill = livecells.rows_values(path, 3, ["Time", "FL1-A", "FL2-A"], ["", "", ""],
                                           np.array([0, 2]), ["FL2-A", "FL1-A", "Time"])  # fmt: skip
     assert spill is True
     np.testing.assert_allclose(values, [[100.0, 2.0, 0.1], [200.0, 3.0, 0.3]], rtol=1e-6)
+
+
+def test_a_time_channel_is_named_only_when_its_value_is_stored_value_times_timestep(tmp_path):
+    """A Time channel $TIMESTEP 1 leaves as it is, or that preprocess decodes from a log scale
+    after scaling it, has no stored value x $TIMESTEP for the table to work out in decimal."""
+    import flowio
+
+    from dnapp.core.package import flow
+
+    def header(name: str, step: str, log: bool) -> dict:
+        path = tmp_path / name
+        with path.open("wb") as f:
+            flowio.create_fcs(f, np.array([1.0, 2.0, 3.0, 4.0]), ["Time", "FL1-A"],
+                              metadata_dict={"timestep": step})  # fmt: skip
+        if log:  # create_fcs writes float data on a linear scale; same length, offsets hold
+            data = path.read_bytes()
+            assert data.count(b"$P1E/0,0/") == 1
+            path.write_bytes(data.replace(b"$P1E/0,0/", b"$P1E/4,1/"))
+        return flow.fcs_header(path)
+
+    head = header("log.fcs", "0.01", log=True)
+    log = "$P1E 4,1: stored on a log scale, decoded to linear"
+    assert head["notes"][0] == f"times $TIMESTEP 0.01; {log}"
+    assert (head["time"], head["timestep"]) == (None, None)
+    head = header("one.fcs", "1", log=False)
+    assert head["notes"][0] is None and (head["time"], head["timestep"]) == (None, None)
+    assert header("lin.fcs", "0.01", log=False)["time"] == 0
 
 
 # ---- distance ---------------------------------------------------------------------------------------
