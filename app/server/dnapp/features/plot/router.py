@@ -8,7 +8,7 @@ from dnapp.core import run_sources
 from dnapp.core.deps import WS, st
 from dnapp.core.errors import ApiError
 from dnapp.core.package import flow
-from dnapp.core.run_cells import cells
+from dnapp.core.run_cells import cells, sampled_n
 from dnapp.core.state import State
 from dnapp.core.workspace import Workspace
 from dnapp.features.plot.service import flow_plot
@@ -48,6 +48,8 @@ def get_plot(rid: str, request: Request, ws: WS):
     for f in body["files"]:
         f["events"] = events.get(f["number"])
     body["warnings"] = body["warnings"] + s.runs.warnings(ws, rec)
+    # the n GET /runs/{rid}/cells will send, so the Points switch counts the sample before then
+    body["sampled_cells"] = sampled_n(out, s.settings.caps.cells_max_total)
     return s.scrub.obj(body)
 
 

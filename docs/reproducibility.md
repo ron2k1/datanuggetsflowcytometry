@@ -136,6 +136,7 @@ A one-shot `datanuggets-flow` run's folder holds its tables and figures but no r
 | `k_used` | the clusters made: `k` for weighted k-means less any cluster that emptied during its rounds, or the tree's `k` lowered to the nuggets in use |
 | `nuggets_clustered` | the pooled nuggets of weight above 0 |
 | `nuggets_dropped` | the pooled nuggets of weight 0, which no event joined and which have no cluster |
+| `cells_clustered` | the kept cells clustered: the nuggets' weights summed, since every kept cell joins one nugget, so `cluster_summary.csv`'s `cells` add up to it. A `run.json` written before 0.1.0a9 has no such key |
 | `total_wwcss` | the total weighted within-cluster sum of squares of the clusters, on the clustering's scale |
 | `r` | the R calls that rebuild the nuggets and clusters, `{"create.DN": ..., "cluster": ...}`, described in [Rerunning a flow run in R](#rerunning-a-flow-run-in-r) |
 

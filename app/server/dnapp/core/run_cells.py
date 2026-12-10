@@ -19,6 +19,24 @@ def _thin(n: int, cap: int) -> np.ndarray:
     return np.unique(np.linspace(0, n - 1, cap).round().astype(int))
 
 
+def sampled_n(out: Path, cap_total: int) -> int | None:
+    """The n cells() sends for the run in out, without building its payload: cells.csv's rows,
+    read by the same parser on one column, thinned as cells() thins them. None when the run
+    sampled no cells, or when cells.csv can't be read: GET /runs/{rid}/plot sends it, so the
+    Points switch counts the sample before it is fetched, and a damaged cells.csv must not take
+    the plot down with it (GET /runs/{rid}/cells reports that file)."""
+    import pandas as pd
+
+    path = out / "cells.csv"
+    if not path.is_file():
+        return None
+    try:  # pandas' EmptyDataError and ParserError are ValueErrors
+        rows = len(pd.read_csv(path, usecols=["file_number"]))
+    except (OSError, ValueError):
+        return None
+    return len(_thin(rows, cap_total))
+
+
 def cells(rid: str, out: Path, record: dict, cap_per_file: int, cap_total: int) -> dict:
     path = out / "cells.csv"
     if not path.is_file():

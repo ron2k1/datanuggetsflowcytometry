@@ -109,14 +109,17 @@ def test_from_gates_scales_by_default_and_run_json_records_the_stats(tmp_path, s
     assert (run["standardize"]["ddof"], run["standardize"]["cells"]) == (0, len(pooled))
     np.testing.assert_allclose(run["standardize"]["mean"], pooled.mean(axis=0), rtol=1e-12)
     np.testing.assert_allclose(run["standardize"]["sd"], pooled.std(axis=0), rtol=1e-12)
-    centers = pd.read_csv(out / "cluster_centers.csv")
-    assert centers.iloc[:, 1:].to_numpy().min() > pooled.min() - 1e-9
+    centers = pd.read_csv(out / "cluster_centers.csv").drop(columns=["cluster", "cells", "percent"])
+    assert centers.to_numpy().min() > pooled.min() - 1e-9
 
 
 def test_run_json_records_the_clustering(tmp_path, monkeypatch, staged):
     """A default run's run.json says how it clustered: weighted k-means, k as asked and as used,
     the nuggets clustered and those dropped for weight 0 (every pooled nugget is one or the
-    other), the total WWCSS, and the R calls that build the same nuggets and clusters."""
+    other), the cells clustered, the total WWCSS, and the R calls that build the same nuggets and
+    clusters."""
+    import pandas as pd
+
     runs, stage = [], pipeline.cluster_stage
 
     def spy(*args, **kwargs):
@@ -134,6 +137,10 @@ def test_run_json_records_the_clustering(tmp_path, monkeypatch, staged):
     assert pool.k == 3
     assert clustering["nuggets_clustered"] == int(pool.use.sum())
     assert clustering["nuggets_clustered"] + clustering["nuggets_dropped"] == len(pool.centers)
+    # every kept cell joins one nugget, so the nuggets' weights add up to cluster_summary's cells
+    summary = pd.read_csv(out / "cluster_summary.csv")
+    assert clustering["cells_clustered"] == int(summary["cells"].sum()) > 0
+    assert isinstance(clustering["cells_clustered"], int)
     assert clustering["total_wwcss"] == pool.wwcss
     r = clustering["r"]
     for part in ("k = 3", "obs.weights = weights", "num.init = 10", "max.iterations = 100"):

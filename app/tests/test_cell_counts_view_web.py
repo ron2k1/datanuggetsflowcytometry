@@ -62,7 +62,12 @@ def test_the_plot_tab_leads_with_cells_and_never_calls_a_sample_cells(js):
     opened, hidden, cells = got
     assert opened["head"] == shown(TOTAL, "1,000 nuggets")
     assert opened["status"].startswith("107,581 cells · 1,000 nuggets · 2D · ")
-    assert [t for t, _ in opened["points"]] == ["Nuggets (1,000)", "Sampled cells"]
+    # the switch counts the sample before it is fetched, from the plot payload's sampled_cells
+    assert fixture("GET__runs__r7__plot.json")["sampled_cells"] == n
+    assert [t for t, _ in opened["points"]] == [
+        "Nuggets (1,000)",
+        f"Sampled cells ({fmt(n)}{NBSP}of{NBSP}107,581)",
+    ]
     assert "the cell counts stay exact" in opened["points"][1][1]
     assert ["Cells", "107,581"] in opened["run"] and ["Nuggets", "1,000"] in opened["run"]
     assert ["Clusters", "k = 8"] in opened["run"]
@@ -84,6 +89,28 @@ def test_the_plot_tab_leads_with_cells_and_never_calls_a_sample_cells(js):
     ]
     assert ["Sampled cells", fmt(n)] in cells["run"] and ["Cells", "107,581"] in cells["run"]
     assert not any(t.startswith("Cells") for t, _ in cells["points"])
+
+
+def test_a_plot_without_sampled_cells_keeps_the_plain_label(tmp_path_factory):
+    """A server from before sampled_cells sends no count, so the switch says 'Sampled cells' until
+    the sample is fetched, as it always did, then counts it. A root of its own, since the plot
+    fixture is rewritten."""
+    js = node_js(tmp_path_factory)
+    strip = (
+        "const fs = await import('node:fs');"
+        " const u = new URL('./fixtures/GET__runs__r7__plot.json', import.meta.url);"
+        " const j = JSON.parse(fs.readFileSync(u, 'utf8')); delete j.sampled_cells;"
+        " fs.writeFileSync(u, JSON.stringify(j));"
+    )
+    got = js(
+        strip + VIEW + "const out = [points()];"
+        " const was = head(); seg()[1].ls.click[0]();"
+        " await settle(() => head() !== was); out.push(points());"
+        " return out;"
+    )
+    n = fixture("GET__runs__r7__cells.json")["n"]
+    assert [t for t, _ in got[0]] == ["Nuggets (1,000)", "Sampled cells"]
+    assert [t for t, _ in got[1]][1] == f"Sampled cells ({fmt(n)}{NBSP}of{NBSP}107,581)"
 
 
 def test_the_legend_css_hides_the_word_from_sight_only_and_by_range():

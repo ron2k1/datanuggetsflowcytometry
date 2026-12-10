@@ -186,7 +186,9 @@ def test_flow_plot_equals_the_run_csvs(flow_run):
     center = pd.read_csv(out / "pca_center.csv")
     np.testing.assert_allclose(p["pca"]["scale"], center["scale"], rtol=1e-3)
     np.testing.assert_allclose(p["pca"]["center"], center["center"], rtol=1e-3)
-    labels = pd.read_csv(out / "cluster_centers.csv").columns[1:].tolist()
+    centers = pd.read_csv(out / "cluster_centers.csv")
+    assert centers.columns[-2:].tolist() == ["cells", "percent"]  # a run's own counts, after
+    labels = centers.columns[1:-2].tolist()
     assert p["columns"] == labels
     assert p["short_columns"] == [c.split(" (")[0] for c in labels]
     parts = []
@@ -268,6 +270,8 @@ def test_phase2_outputs_reach_the_payloads(flow_run):
     cells = client.get(f"{API}/runs/r1/cells").json()
     csv = pd.read_csv(out / "cells.csv")
     assert cells["n"] == len(csv) == 600 and cells["cap_per_file"] == 300
+    # the plot names the sampled cells before they are fetched, as many as the cells route sends
+    assert p["sampled_cells"] == cells["n"]
     assert cells["file"] == csv.file_number.tolist() and cells["row0"] == csv.event0.tolist()
     assert cells["cluster"] == csv.cluster.tolist()
     c = client.get(f"{API}/runs/r1/compare").json()
@@ -540,6 +544,32 @@ def test_standardize_false_runs_without_the_scale_stage(flow):
     p = client.get(f"{API}/runs/{rid}/plot").json()
     assert p["transform"] == [{"name": "arcsinh", "cofactor": 6000.0, "cofactor_from": "set"}]
     assert p["pca"]["scale"] is None
+
+
+def test_sampled_n_counts_what_the_cells_route_sends(flow_run):
+    """sampled_n gives the cells payload's n for any cap without building the payload: cells.csv's
+    rows, thinned as cells() thins them; None for a run without cells.csv."""
+    import json
+
+    from dnapp.core.run_cells import cells, sampled_n
+
+    _, settings, *_ = flow_run
+    out = settings.data_dir / "ws" / "local" / "runs" / "r1"
+    record = json.loads((out / "run.json").read_text(encoding="utf-8"))
+    for cap in (1, 2, 7, 599, 600, 601, 50_000):
+        assert sampled_n(out, cap) == cells("r1", out, record, 300, cap)["n"] == min(600, cap)
+    assert sampled_n(out / "no such run", 50_000) is None
+
+
+def test_sampled_n_is_none_for_a_cells_csv_it_cannot_read(tmp_path):
+    """A cells.csv that is empty or has no file_number column gives None, the plain Points label,
+    so GET /plot, which never read cells.csv before, still loads; GET /cells reports the file."""
+    from dnapp.core.run_cells import sampled_n
+
+    (tmp_path / "cells.csv").write_bytes(b"")
+    assert sampled_n(tmp_path, 50_000) is None
+    (tmp_path / "cells.csv").write_text("event0,cluster\n1,2\n", encoding="utf-8")
+    assert sampled_n(tmp_path, 50_000) is None
 
 
 def test_a_run_json_from_before_the_two_stages_still_loads(flow_run):

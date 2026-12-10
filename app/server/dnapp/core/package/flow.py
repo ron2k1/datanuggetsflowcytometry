@@ -165,8 +165,8 @@ def write_run(
     channel's cofactor auto picked, or the number set), the Scale stage's pooled mean and SD
     (scaling, the run's pool.scaling; None when the stage was off) and, given the run's pool,
     the clustering block the package's clustering_record writes: the method, k asked and k
-    used, the nuggets clustered and dropped (weight 0), the total WWCSS, and the create.DN and
-    clustering calls that rebuild the run in R."""
+    used, the nuggets clustered and dropped (weight 0), the cells clustered, the total WWCSS,
+    and the create.DN and clustering calls that rebuild the run in R."""
     from datanuggets_flow import state
 
     state.write_run(

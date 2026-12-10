@@ -1,5 +1,20 @@
 # Release notes
 
+## 0.1.0a9
+
+This release puts each cluster's cell count in the tables a run writes, and the app's Points switch counts the sample before it is drawn. It's on PyPI as `datanuggets-flow==0.1.0a9` and is the app image `ghcr.io/ron2k1/datanuggets-flow:0.1.0a9`. The `datanuggets` library and the dependencies are those of 0.1.0a3.
+
+### Changed
+
+- `cluster_centers.csv` ends with `cells`, the cluster's kept events over every file, the sum of its `cells` in `cluster_summary.csv`, and `percent`, their share of all the clustered events, so the column adds up to 100. The channel columns are unchanged: the tests' recorded digests of the table still hold on them ([Outputs](cli.md#outputs)).
+- `group_summary.csv` ends with `cells` and `percent`: the group's events in the cluster and their share of all the group's clustered events, pooled over its files, so a big file weighs more there than in `mean_percent`, where every file counts once. A group with no clustered file has 0 cells and an empty percent.
+- `run.json`'s `clustering` records `cells_clustered`, the kept cells the run clustered, which `cluster_summary.csv`'s `cells` add up to ([Flow run records](reproducibility.md#flow-run-records)).
+- The new columns come last, so a reader that takes the earlier columns by name or by position reads them as before. One that takes every column of `cluster_centers.csv` after `cluster` as a channel now gets `cells` and `percent` too. A run made before 0.1.0a9 keeps its tables as written, and the app reads both.
+
+### App
+
+- The plot's Points switch reads `Sampled cells (8,000 of 107,581)` from the start. It read `Sampled cells` until the sample was first drawn. The plot payload gives `sampled_cells`, the count `GET /runs/{rid}/cells` sends, read from `cells.csv` and thinned as that route thins it, and null for a run without `cells.csv`; from a server before it the switch reads as it did ([docs/app/contract.md](app/contract.md)).
+
 ## 0.1.0a8
 
 This release fixes how the cells table shows a Time channel. It's on PyPI as `datanuggets-flow==0.1.0a8` and is the app image `ghcr.io/ron2k1/datanuggets-flow:0.1.0a8`. The `datanuggets` library and the dependencies are those of 0.1.0a3.

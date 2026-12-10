@@ -52,11 +52,14 @@ def result_tables(kept: Sequence[Kept], pool: Pool, labels: Sequence[str]) -> Ta
     Clusters are numbered from 1; event0 is the event's row in its file and nugget0 the nugget's
     row in nuggets_N.csv, both numbered from 0. The nugget and cluster centers are in the
     Transform stage's units, taken back from the Scale stage's by pool.values; a nugget's scale
-    stays on the scale it was made on, the Scale stage's when it ran."""
+    stays on the scale it was made on, the Scale stage's when it ran. The centers end with each
+    cluster's cells, the summary's cells of the cluster over every file, and percent, their share
+    of all the clustered cells."""
     import pandas as pd
 
     labels = list(labels)
     nuggets, events, summary, start = {}, {}, [], 0
+    per_cluster = np.zeros(pool.k, dtype=np.int64)
     for kp in kept:
         dn = kp.dn
         part = pool.cl[start : start + dn.n_nuggets]
@@ -70,6 +73,7 @@ def result_tables(kept: Sequence[Kept], pool: Pool, labels: Sequence[str]) -> Ta
             {"event0": kp.rows, "nugget0": dn.assignments, "cluster": ev + 1}
         )
         counts = np.bincount(ev, minlength=pool.k)
+        per_cluster += counts
         summary += [
             {
                 "file_number": kp.number,
@@ -86,6 +90,10 @@ def result_tables(kept: Sequence[Kept], pool: Pool, labels: Sequence[str]) -> Ta
         columns=labels,
     )
     centers.insert(0, "cluster", np.arange(1, pool.k + 1))
+    # insert, not assignment, so a channel labelled cells or percent raises instead of being
+    # written over
+    centers.insert(len(centers.columns), "cells", per_cluster)
+    centers.insert(len(centers.columns), "percent", 100 * per_cluster / per_cluster.sum())
     return Tables(nuggets, events, pd.DataFrame(summary), centers)
 
 
