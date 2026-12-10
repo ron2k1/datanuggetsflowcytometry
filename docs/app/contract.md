@@ -219,7 +219,7 @@ cells_per_file: int = FLOW_CELLS_PER_FILE  # 2000, in _defaults; 0 = no cells.cs
 | `tsne3d.csv` | `file_number,nugget0,tsne1,tsne2,tsne3` | only when tsne on, 3+ channels and 3+ nuggets; `tsne_3d` of the same nuggets, same rows as tsne.csv; no figure |
 | `cells.csv` | `file_number,event0,nugget0,cluster,PC1..PCm,<label 1>..<label p>` | m = min(5, p); per kept file min(cells_per_file, kept cells) uniform without replacement by `default_rng([seed, file_number])`, sorted by event0; values in the Transform stage's units; PCs by `project` on the run's view, of the values scaled as the nuggets were; event0 and nugget0 count from 0 |
 | `groups.csv` | `file_number,file,group,kept` | only with groups; every gated file; kept is true/false |
-| `group_summary.csv` | `group,cluster,samples,mean_percent,sd_percent,min_percent,max_percent,reference,diff_vs_ref,log2fc_vs_ref,log2fc_pseudocount` | only with groups. Rows: every group of the gated files in first-appearance order x cluster 1..k (a group with no kept file has samples 0 and empty stats). samples = kept files in the group; percent per file from cluster_summary.csv (a 0 counts); sd ddof=1, empty when samples < 2; diff = mean - reference mean; log2fc = log2((mean + pc) / (ref mean + pc)) with pc = log2fc_pseudocount, half a cell per file: the mean over the run's kept files f of 50 / N_f percentage points, N_f = the cells of f that its cluster percents are computed from (D2, 2026-10-28; same value on every row); the reference group's own diff and log2fc are 0. Descriptive only: no significance test, and no basis in the paper or the R code (a phase-2 design choice). Runs from before D2 have no log2fc_pseudocount column and used pc = 0.5 |
+| `group_summary.csv` | `group,cluster,samples,mean_percent,sd_percent,min_percent,max_percent,reference,diff_vs_ref,log2fc_vs_ref,log2fc_pseudocount,cells,percent` | only with groups. Rows: every group of the gated files in first-appearance order x cluster 1..k (a group with no kept file has samples 0 and empty stats). samples = kept files in the group; percent per file from cluster_summary.csv (a 0 counts); sd ddof=1, empty when samples < 2; diff = mean - reference mean; log2fc = log2((mean + pc) / (ref mean + pc)) with pc = log2fc_pseudocount, half a cell per file: the mean over the run's kept files f of 50 / N_f percentage points, N_f = the cells of f that its cluster percents are computed from (D2, 2026-10-28; same value on every row); the reference group's own diff and log2fc are 0. Descriptive only: no significance test, and no basis in the paper or the R code (a phase-2 design choice). Runs from before D2 have no log2fc_pseudocount column and used pc = 0.5. cells = the group's kept files' cells in the cluster (a file with no row there counts 0) and percent = 100 * cells / the group's cells, pooled over its files, so a big file weighs more than in mean_percent; a group with no kept file has cells 0 and an empty percent. Runs from before 0.1.0a9 have neither column |
 | `group_markers.csv` | `group,cluster,channel,label,samples,mean,reference,diff_vs_ref` | only with groups. samples = files in the group with cells > 0 in the cluster; mean = unweighted mean of those files' cluster_markers means; empty when samples = 0; diff empty when either side is empty |
 
 - `state.write_run` needs no new keys for these tables (settings carry the new fields). The
@@ -298,13 +298,15 @@ cells_per_file: int = FLOW_CELLS_PER_FILE  # 2000, in _defaults; 0 = no cells.cs
 
   ```text
   "clustering": {"method": "wkmeans|tree", "k": k asked, "k_used": int,
-                 "nuggets_clustered": int, "nuggets_dropped": int, "total_wwcss": float | null,
-                 "r": {"create.DN": str | null, "cluster": str}}
+                 "nuggets_clustered": int, "nuggets_dropped": int, "cells_clustered": int,
+                 "total_wwcss": float | null, "r": {"create.DN": str | null, "cluster": str}}
   ```
 
   `k_used` is the clusters the run has: the tree's k lowered to the nuggets in use, or weighted
   k-means' k less any cluster that ended empty (R's numbering, compacted). `nuggets_clustered`
-  is the nuggets in use (weight above 0) and `nuggets_dropped` those of weight 0. `total_wwcss`
+  is the nuggets in use (weight above 0) and `nuggets_dropped` those of weight 0.
+  `cells_clustered` (0.1.0a9 on; absent before) is the nuggets' weights summed, the kept cells,
+  which cluster_summary.csv's `cells` add up to. `total_wwcss`
   is the clusters' total weighted within-cluster sum of squares. `r` gives the calls that
   rebuild the run with CRAN datanugget 1.5.0 and WCluster 1.3.0, e.g.
   `create.DN(x, center.method = "original", DN.num1 = 10000, DN.num2 = 1000, seed = 291102)`
@@ -621,10 +623,13 @@ API cluster numbers are always from 1.
  "tsne": {"d2": [[float, float]], "d3": [[float, float, float]] | null} | null,
  "files": [{"number": 1, "name": "190.fcs", "group": str|null, "events": int|null}],
  "groups": [str] | null,
- "warnings": [str]}
+ "warnings": [str],
+ "sampled_cells": int | null}
 ```
 Nuggets in use only (weight > 0), in pooled file order; `weight` is the nugget's count of cells,
-exact. A file's `events` is its event count from the run's `sources.json` (3.9), or from its gate
+exact. `sampled_cells` is the `n` `GET /runs/{rid}/cells` sends: cells.csv's rows thinned to the
+server's `cells_max_total`, as that route thins them, and null for a run without cells.csv; the
+Points switch counts the sample by it before fetching it. A file's `events` is its event count from the run's `sources.json` (3.9), or from its gate
 while the gate stands for a run made before runs wrote one, and null when neither can be read;
 the point card shows it (`(of 71,106 events)`). `method` is always null: it named a
 general run's clustering, and stays so the key set is unchanged. `columns` = the CSV column

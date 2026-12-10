@@ -80,8 +80,10 @@ def group_summary(summary: pd.DataFrame, groups: Mapping[int, str]) -> pd.DataFr
     reference group's mean, and the difference and log2 fold change from it, log2((mean + pc) /
     (reference + pc)) with pc = _pseudocount(summary), the same on every row and written in
     log2fc_pseudocount. The reference group is the group of the lowest-numbered kept file; its
-    own difference and fold change are 0. A group with no kept file has NaNs. Descriptive: no
-    test of a difference is made."""
+    own difference and fold change are 0. A group with no kept file has NaNs. Each row ends with
+    cells, the group's files' cells in the cluster, and percent, their share of the group's cells
+    (pooled, where mean_percent counts each file once); a group with no kept file has 0 cells and
+    a NaN percent. Descriptive: no test of a difference is made."""
     import pandas as pd
 
     files = sorted(int(f) for f in summary["file_number"].unique())
@@ -89,6 +91,8 @@ def group_summary(summary: pd.DataFrame, groups: Mapping[int, str]) -> pd.DataFr
     pc = _pseudocount(summary)
     clusters = sorted(int(c) for c in summary["cluster"].unique())
     percent = summary.pivot(index="file_number", columns="cluster", values="percent")
+    # a (file, cluster) row a caller left out is no cells there, not an error
+    cells = summary.pivot(index="file_number", columns="cluster", values="cells").fillna(0)
     stats = {}
     for g in order:
         members = [f for f in files if groups[f] == g]
@@ -104,8 +108,12 @@ def group_summary(summary: pd.DataFrame, groups: Mapping[int, str]) -> pd.DataFr
             )
     rows = []
     for g in order:
+        members = [f for f in files if groups[f] == g]
+        mine = cells.loc[members]
+        total = int(mine.to_numpy().sum())
         for c in clusters:
             n, mean, sd, lo, hi = stats[g, c]
+            in_cluster = int(mine[c].sum())
             reference = stats[ref, c][1]
             if g == ref:
                 diff = log2fc = 0.0
@@ -125,6 +133,8 @@ def group_summary(summary: pd.DataFrame, groups: Mapping[int, str]) -> pd.DataFr
                     "diff_vs_ref": diff,
                     "log2fc_vs_ref": log2fc,
                     "log2fc_pseudocount": pc,
+                    "cells": in_cluster,
+                    "percent": 100 * in_cluster / total if total else math.nan,
                 }
             )
     return pd.DataFrame(rows)

@@ -157,7 +157,7 @@ def test_cli_reads_fcs_and_writes_consistent_cell_clusters(recorded_fcs, tmp_pat
 
     channel_labels = [f"{label} ({name})" for name, label in zip(names[2:], labels[2:])]
     assert list(nuggets.columns) == ["nugget0", *channel_labels, "weight", "scale", "cluster"]
-    assert list(centers.columns) == ["cluster", *channel_labels]
+    assert list(centers.columns) == ["cluster", *channel_labels, "cells", "percent"]
     assert 3 <= len(nuggets) <= 50
     np.testing.assert_array_equal(nuggets["nugget0"], np.arange(len(nuggets)))
     np.testing.assert_array_equal(
@@ -171,11 +171,13 @@ def test_cli_reads_fcs_and_writes_consistent_cell_clusters(recorded_fcs, tmp_pat
     np.testing.assert_array_equal(summary["cells"], np.bincount(events["cluster"])[1:])
     np.testing.assert_allclose(summary["percent"], 100 * summary["cells"] / len(events))
     # a cluster's center is its cells' mean, not its nuggets' centers' (each nugget's center is
-    # the point it was built around, center.method "original")
+    # the point it was built around, center.method "original"), and its cells are those cells
     cells = np.arcsinh(measured[kept_rows, 2:].astype(float) / 6000)  # read_fcs's float64
-    for row in centers.itertuples(index=False, name=None):
-        mine = cells[events["cluster"].to_numpy() == row[0]]
-        np.testing.assert_allclose(row[1:], mine.mean(axis=0), rtol=1e-9)
+    for row in centers.itertuples(index=False):
+        mine = cells[events["cluster"].to_numpy() == row.cluster]
+        np.testing.assert_allclose(row[1:-2], mine.mean(axis=0), rtol=1e-9)
+        assert row.cells == len(mine)
+        assert row.percent == pytest.approx(100 * len(mine) / len(events))
 
 
 def _flow(cwd, *args):

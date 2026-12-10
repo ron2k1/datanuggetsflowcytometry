@@ -317,6 +317,7 @@ def clustering_record(settings: ClusterSettings, pool: Pool) -> dict[str, object
     """run.json's clustering block for a run with settings that gave pool: the method, k as
     asked and as used (pool.k, the tree's k lowered to the nuggets in use, or weighted k-means'
     k less any cluster that emptied), the nuggets clustered and those dropped for weight 0, the
+    cells clustered (the nuggets' weights summed: every kept cell joins one nugget), the
     total WWCSS, and the R calls, with datanugget 1.5.0's and WCluster 1.3.0's argument names
     in their order, that rebuild the same nuggets and clusters. In "create.DN", x is a file's
     kept cells after the Transform and Scale stages and DN.num2 the setting: make_nuggets lowers
@@ -345,6 +346,7 @@ def clustering_record(settings: ClusterSettings, pool: Pool) -> dict[str, object
         "k_used": k_used,
         "nuggets_clustered": clustered,
         "nuggets_dropped": len(pool.use) - clustered,
+        "cells_clustered": round(float(pool.weights[pool.use].sum())),
         "total_wwcss": None if pool.wwcss is None else float(pool.wwcss),
         "r": {"create.DN": create, "cluster": cluster},
     }

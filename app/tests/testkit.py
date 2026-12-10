@@ -32,7 +32,7 @@ MANIFEST_KEYS = {
 }  # fmt: skip
 PLOT_KEYS = {
     "run_id", "kind", "method", "columns", "short_columns", "transform", "k", "clusters",
-    "nuggets", "pca", "tsne", "files", "groups", "warnings",
+    "nuggets", "pca", "tsne", "files", "groups", "warnings", "sampled_cells",
 }  # fmt: skip
 
 

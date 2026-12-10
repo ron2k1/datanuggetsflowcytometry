@@ -16,6 +16,7 @@ from datanuggets.colors import TAB10, block_parents, cluster_colors, tree_parent
 from datanuggets.filters import filter_mask, parse_filter
 from datanuggets.projection import tsne_3d
 
+from datanuggets_flow.compare import group_summary
 from datanuggets_flow.exceptions import FlowError
 from datanuggets_flow.figures import result_figures
 from datanuggets_flow.outputs import pool_colors
@@ -210,6 +211,8 @@ def test_group_summary_recomputed_by_hand(run):
         "diff_vs_ref",
         "log2fc_vs_ref",
         "log2fc_pseudocount",
+        "cells",
+        "percent",
     ]
     assert got["group"].tolist() == ["ctrl"] * 5 + ["treated"] * 5
     pc, sizes = _half_cell(out, (1, 2, 3))
@@ -228,6 +231,11 @@ def test_group_summary_recomputed_by_hand(run):
             for f in files["ctrl"]
         ]
         mean, ref_mean = sum(pct) / len(pct), sum(ref) / len(ref)
+        # the group's cells in the cluster, and their share of the group's cells, pooled
+        mine = summary[summary.file_number.isin(files[row.group])]
+        cells = int(mine.loc[mine.cluster == c, "cells"].sum())
+        assert row.cells == cells
+        assert row.percent == pytest.approx(100 * cells / mine["cells"].sum(), rel=1e-12)
         assert row.samples == len(pct)
         assert row.mean_percent == pytest.approx(mean, rel=1e-12)
         assert row.min_percent == min(pct) and row.max_percent == max(pct)
@@ -243,6 +251,66 @@ def test_group_summary_recomputed_by_hand(run):
             assert row.diff_vs_ref == pytest.approx(mean - ref_mean, rel=1e-12, abs=1e-12)
             want = math.log2((mean + pc) / (ref_mean + pc))
             assert row.log2fc_vs_ref == pytest.approx(want, rel=1e-12, abs=1e-12)
+
+
+def test_group_summary_pools_a_groups_cells_and_a_group_without_files_has_none():
+    """A group's cells are its files' cells in the cluster and percent their share of the group's
+    cells: pooled, so a big file weighs more there than in mean_percent, where each file counts
+    once. A group with no kept file has 0 cells and no percent."""
+    summary = pd.DataFrame(
+        {
+            "file_number": [1, 1, 2, 2, 3, 3],
+            "file": ["a.fcs", "a.fcs", "b.fcs", "b.fcs", "c.fcs", "c.fcs"],
+            "cluster": [1, 2] * 3,
+            "cells": [30, 10, 5, 5, 1, 99],
+            "percent": [75.0, 25.0, 50.0, 50.0, 1.0, 99.0],
+        }
+    )
+    got = group_summary(summary, {1: "a", 2: "a", 3: "b", 4: "none kept"})
+    rows = {(r.group, r.cluster): r for r in got.itertuples()}
+    assert (rows["a", 1].cells, rows["a", 1].percent, rows["a", 1].mean_percent) == (35, 70.0, 62.5)
+    assert (rows["a", 2].cells, rows["a", 2].percent) == (15, 30.0)
+    assert (rows["b", 1].cells, rows["b", 2].percent) == (1, 99.0)
+    assert rows["none kept", 1].cells == rows["none kept", 2].cells == 0
+    assert math.isnan(rows["none kept", 1].percent) and math.isnan(rows["none kept", 2].percent)
+    assert got["cells"].dtype.kind == "i"
+
+
+def test_group_summary_counts_a_missing_file_cluster_row_as_no_cells():
+    """A summary without a file's row for a cluster, as a caller may pass one filtered, counts that
+    file's cells there as 0, as group_summary did before it gave cells: no error."""
+    summary = pd.DataFrame(
+        {
+            "file_number": [1, 1, 2],
+            "file": ["a.fcs", "a.fcs", "b.fcs"],
+            "cluster": [1, 2, 1],
+            "cells": [30, 10, 5],
+            "percent": [75.0, 25.0, 100.0],
+        }
+    )
+    got = group_summary(summary, {1: "a", 2: "b"})
+    rows = {(r.group, r.cluster): r for r in got.itertuples()}
+    assert (rows["b", 1].cells, rows["b", 1].percent) == (5, 100.0)
+    assert (rows["b", 2].cells, rows["b", 2].percent) == (0, 0.0)
+    assert (rows["a", 2].cells, rows["a", 2].percent) == (10, 25.0)
+    assert got["cells"].dtype.kind == "i"
+
+
+def test_cluster_centers_end_with_each_clusters_cells(run):
+    """cluster_centers.csv ends with each cluster's cells, its kept cells summed over the files of
+    cluster_summary.csv, and percent, their share of every clustered cell; the cells add up to the
+    rows of the events tables, one per kept cell."""
+    out, _, _, _ = run
+    centers = _csv(out, "cluster_centers.csv")
+    summary = _csv(out, "cluster_summary.csv")
+    assert list(centers.columns) == ["cluster", *LABELS, "cells", "percent"]
+    by_cluster = summary.groupby("cluster")["cells"].sum()
+    assert centers["cells"].tolist() == by_cluster.loc[centers["cluster"]].tolist()
+    total = sum(len(_csv(out, f"events_{n}.csv")) for n in (1, 2, 3))
+    assert total == 39_860 + 2_292 + 13_308 == centers["cells"].sum()
+    want = 100 * centers["cells"].to_numpy() / total
+    assert centers["percent"].to_numpy() == pytest.approx(want, rel=1e-12)
+    assert centers["percent"].sum() == pytest.approx(100.0, rel=1e-12)
 
 
 def test_groups_with_the_same_percents_have_a_fold_change_of_exactly_0(gated, tmp_path):

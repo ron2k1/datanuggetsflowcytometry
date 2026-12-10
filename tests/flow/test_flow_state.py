@@ -282,6 +282,7 @@ def test_clustering_record_gives_the_r_calls():
         "k_used": 2,
         "nuggets_clustered": 3,
         "nuggets_dropped": 1,
+        "cells_clustered": 6,
         "total_wwcss": 0.5,
         "r": {
             "create.DN": (

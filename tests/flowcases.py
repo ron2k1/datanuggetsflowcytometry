@@ -121,8 +121,10 @@ COLUMNS = {
     "nuggets_1.csv": ["nugget0", *LABELS, "weight", "scale", "cluster"],
     "events_1.csv": ["event0", "nugget0", "cluster"],
     "cluster_summary.csv": ["file_number", "file", "cluster", "cells", "percent"],
-    "cluster_centers.csv": ["cluster", *LABELS],
+    "cluster_centers.csv": ["cluster", *LABELS, "cells", "percent"],
 }
+# the count columns cluster_centers.csv gained in 0.1.0a9, after every digest of it was recorded
+CENTER_COUNTS = ["cells", "percent"]
 # the figures a run writes with a t-SNE: weighted k-means, the default, has no tree to draw
 FIGURES = (
     "gates.png",
@@ -233,9 +235,13 @@ def _cell(text: str) -> str:
 def digest(path) -> str:
     """SHA-256 of a CSV with \n line ends and each number that isn't whole to DIGITS significant
     digits. pandas ends a line with os.linesep, and np.arcsinh's last bit differs between
-    platforms, which moves a nugget's scale by up to about 1e-12 of itself."""
+    platforms, which moves a nugget's scale by up to about 1e-12 of itself. cluster_centers.csv is
+    digested without its trailing CENTER_COUNTS, which came after its digests were recorded, so
+    they still pin its centers; test_flow_outputs checks the counts against cluster_summary.csv."""
     with open(path, newline="") as f:
         rows = [[_cell(c) for c in row] for row in csv.reader(f)]
+    if Path(path).name == "cluster_centers.csv" and rows and rows[0][-2:] == CENTER_COUNTS:
+        rows = [row[:-2] for row in rows]
     text = io.StringIO()
     csv.writer(text, lineterminator="\n").writerows(rows)
     return hashlib.sha256(text.getvalue().encode()).hexdigest()

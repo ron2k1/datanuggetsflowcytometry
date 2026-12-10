@@ -45,6 +45,9 @@ def run_payloads(mock: Path, page: dict, work: Path, gates: dict) -> dict:
     pops = [[int(x) for x in e.split(",")] for e in rj["pops"].split(";")]
     groups = [DEMO_GROUPS[g["name"]] for g in gates["files"]]
     runs[AUTO_RID] = auto_run(mock / "out" / "flow-gates-1", work, pops, groups)
+    # as GET /runs/{rid}/plot sends it: the n its cells route sends (dnapp.core.run_cells.sampled_n)
+    for R in runs.values():
+        R["plot"]["sampled_cells"] = R["cells"]["n"]
     return runs
 
 

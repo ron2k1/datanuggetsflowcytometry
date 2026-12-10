@@ -49,10 +49,13 @@ export function inspector(ctx) {
   const cellsOk = !(man.settings && man.settings.cells_per_file === 0);
 
   // The sampled cells' button names them beside the run's exact cells: 'Sampled cells (8,000 of
-  // 107,581)'. The brackets hold no breaking space, so where the button wraps (plot.css
-  // .seg.points) it wraps before them.
+  // 107,581)', from the sample once fetched, before then from the plot's sampled_cells (the n the
+  // cells route sends); a server from before it sends none, and the button says 'Sampled cells'
+  // until the sample is fetched. The brackets hold no breaking space, so where the button wraps
+  // (plot.css .seg.points) it wraps before them.
+  const sampled = ctx.cells ? ctx.cells.n : P.sampled_cells;
   secs.push(el('div', { class: 'sec inline' }, el('h4', { text: 'Points' }),
-    seg('Points', [['nuggets', `Nuggets (${fmtInt(P.nuggets.n)})`], ['cells', ctx.cells ? `Sampled cells (${fmtInt(ctx.cells.n)}${NBSP}of${NBSP}${fmtInt(M.cellTotals.total)})` : 'Sampled cells', !cellsOk, cellsOk ? 'A sample of each file’s cells, each in its cluster colour; the cell counts stay exact' : 'This run sampled no cells']],
+    seg('Points', [['nuggets', `Nuggets (${fmtInt(P.nuggets.n)})`], ['cells', sampled != null ? `Sampled cells (${fmtInt(sampled)}${NBSP}of${NBSP}${fmtInt(M.cellTotals.total)})` : 'Sampled cells', !cellsOk, cellsOk ? 'A sample of each file’s cells, each in its cluster colour; the cell counts stay exact' : 'This run sampled no cells']],
       M.src, v => ctx.setSrc(v), 'seg full points')));
 
   secs.push(el('div', { class: 'sec' }, el('h4', { text: 'View' }),

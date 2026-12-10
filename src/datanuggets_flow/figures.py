@@ -116,7 +116,7 @@ def result_figures(
     """The clustering's figures by file name, in the order a run saves them: dendrogram.png (for
     the hierarchical tree only), clusters_pca.png, clusters_tsne.png (left out when tsne_xy, the
     t-SNE of the nuggets in use, is None) and cluster_centers.png. centers is the cluster_centers
-    table, one column per label,
+    table, one column per label (read by name, so its cells and percent columns are not drawn),
     and cofactor the one its values were transformed with, or one per channel, which its colour
     bar names but doesn't list. colors gives cluster c (from 0) its colour, as
     colors.cluster_colors makes them; None takes matplotlib's colour cycle, which repeats past its
