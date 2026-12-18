@@ -16,11 +16,11 @@
 # Both base images are pinned by multi-arch index digest, written out in the FROM lines so that
 # Dependabot (.github/dependabot.yml) can propose new digests. Bump them on purpose.
 
-FROM ghcr.io/astral-sh/uv:0.13.9@sha256:d3b601f0c7b118bc1753febf7c41cc80981df678445e0254284eecf84db79a7d AS uv
+FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
 
 # python:3.12-slim is Debian based. docs/app/running-locally.md says where the source of its
 # Debian packages is.
-FROM python:3.12-slim@sha256:12316debbfb86890f6b2d825820612741ba527ad5a44e3902759141d572bfe8f AS base
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS base
 
 FROM base AS build
 COPY --from=uv /uv /usr/local/bin/uv
