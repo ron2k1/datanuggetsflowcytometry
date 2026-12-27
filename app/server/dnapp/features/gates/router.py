@@ -47,6 +47,10 @@ def post_gate(body: GateRequest, request: Request, ws: WS):
         "paths": paths,
         "settings": settings.to_dict(),
         "param_names": list(settings.to_dict()),
+        # the files read and gated at once (DN_JOBS), and the jobs the server runs at once, for
+        # the job to hold its part of the memory share
+        "n_jobs": s.settings.jobs,
+        "jobs_at_once": s.settings.workers,
     }
     with ws.lock:
         job = s.jobs.submit(ws, "gate", spec, ip, gate_id=gid)

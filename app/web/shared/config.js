@@ -75,6 +75,10 @@ export const ZOOM_GROW = { power: 0.5, max: 4 };
 export const ZOOM_3D = { wheelMax: 20, wheelScale: 200, maxZoom: 1e4 };
 // The cluster panel draws a box from at least this many sampled cells (docs/app/cluster-panel.md).
 export const BOX_MIN_CELLS = 5;
+// The points a violin's density is drawn at, evenly spaced from its smallest value to its largest:
+// a bandwidth / perBandwidth apart or closer, at least min of them, but never more than max (R's
+// density() default, n = 512), which leaves them further apart when far values stretch the range. The values are binned onto them (features/cluster-panel/stats.js).
+export const VIOLIN_GRID = { min: 64, max: 512, perBandwidth: 3 };
 // Invisible points along each of the panel's boxes, whisker to whisker, that carry its hover label.
 export const BOX_HOVER_POINTS = 24;
 // Reports (features/report): a title's characters, the server's REPORT_TITLE_MAX (core/config.py;

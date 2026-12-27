@@ -15,6 +15,7 @@ from datanuggets_flow._defaults import (
     FLOW_COFACTOR_MIN_NEGATIVE,
     FLOW_GATE_DPI,
     FLOW_MEMORY_SHARE,
+    FLOW_N_JOBS,
     FLOW_RESULT_DPI,
     FLOW_SKEW_WARN,
 )
@@ -59,15 +60,30 @@ def gate_stage(
     ranges: RangesReader | None = None,
     on_event: OnEvent | None = None,
     figure: Callable[..., Figure] | None = None,
+    n_jobs: int = FLOW_N_JOBS,
+    check: Callable[[], None] | None = None,
+    memory_share: float = FLOW_MEMORY_SHARE,
 ) -> list[Sample]:
-    """The gate stage in the folder out, which must exist: each file gated by gate_files (read
-    and ranges are its), local_maxima.png and gates.png drawn on figure (see flow.figures), and
-    the gate folder's record saved by state.save_gates, gates.json last. cluster_stage clusters
-    the samples it gives, or the ones state.load_gates reads back from out."""
+    """The gate stage in the folder out, which must exist: each file gated by gate_files (read,
+    ranges, n_jobs, check and memory_share are its: up to n_jobs files read and gated at once,
+    within memory_share of the memory free, with the same outputs whatever n_jobs and
+    memory_share), local_maxima.png and gates.png drawn on figure (see flow.figures), and the gate
+    folder's record saved by state.save_gates, gates.json last. A memory_share that isn't above 0
+    and up to 1 raises ValueError before a file is read. cluster_stage clusters the samples it
+    gives, or the ones state.load_gates reads back from out."""
     from datanuggets_flow.figures import gates_figure, local_maxima_figure, save_figures
     from datanuggets_flow.state import save_gates
 
-    samples = gate_files(paths, settings, read=read, ranges=ranges, on_event=on_event)
+    samples = gate_files(
+        paths,
+        settings,
+        read=read,
+        ranges=ranges,
+        on_event=on_event,
+        n_jobs=n_jobs,
+        check=check,
+        memory_share=memory_share,
+    )
     settings = on_channels(settings, samples[0]["pnn"])  # the channels gate_files settled on
     channels = (settings.fsc, settings.ssc)
     figs = {

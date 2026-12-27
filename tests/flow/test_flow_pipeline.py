@@ -629,7 +629,9 @@ def test_stage_events_carry_the_cli_lines(tmp_path):
         for j, m in enumerate(samples[0]["masks"].T)
     ]
     fp = finder_peaks(case.fsc, case.ssc)
-    (gate,) = events
+    # the gate step first says how many files it reads at once, with nothing to print
+    plan, gate = events
+    assert plan == ("gate", None, 1, "", {"files": 1, "at_once": 1})
     assert gate[:3] == ("gate", 1, 1)
     assert gate.message == "\n".join(
         [
@@ -640,6 +642,7 @@ def test_stage_events_carry_the_cli_lines(tmp_path):
     )
     assert gate.data["events"] == 50_000
     assert gate.data["populations"] == samples[0]["stats"]
+    events.remove(plan)  # the clustering's events follow the file's
     settings = ClusterSettings(dn_num2=50, k=3, n_jobs=1, tsne=False, cofactor=6000.0)
     run = cluster_stage(samples, [[6]], tmp_path, settings, read=read_202, on_event=events.append)
     assert [(e.stage, e.file) for e in events] == [

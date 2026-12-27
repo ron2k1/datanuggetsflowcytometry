@@ -1,5 +1,21 @@
 # Release notes
 
+## 0.1.0a10
+
+This release gates several files at once, draws the app's box plots as violins on request, and lets a report compare clusters one at a time. It's on PyPI as `datanuggets-flow==0.1.0a10` and is the app image `ghcr.io/ron2k1/datanuggets-flow:0.1.0a10`. The `datanuggets` library and the dependencies are those of 0.1.0a3.
+
+### Changed
+
+- The gate step reads and gates up to `--jobs` files at once, as the cluster stage's passes have since 0.1.0a7: fewer when 80% of the memory free can't hold them, estimated from each file's `$TOT` and `$PAR` before any file is read. The first file still settles the gate's two channels, so a later file, once read, is gated only after the first file has been read. Each file's lines, warnings and figure panels come in file order, so `gates.json` (but for the time it records), `gates.npz`, the figures and the printed lines, the run's own warnings included, are the same byte for byte for any `--jobs` (another package's warning, such as flowio's, can show fewer times: [Several files at once](cli.md#several-files-at-once)), and a run that fails stops with the lowest-numbered failing file's error. `--gates-only` takes `--jobs` now ([Several files at once](cli.md#several-files-at-once)).
+- `gate_files` and `gate_stage` take `n_jobs`, the files read at once, which `cluster_stage` takes from `ClusterSettings.n_jobs`, and `check` and `memory_share`, as `cluster_stage` does. `n_jobs` is `-1` by default, one file per core, so a `read` or `ranges` passed in is called from several threads at once, and must be thread-safe; `n_jobs=1` runs one file at a time on the calling thread, as before. `gate_files`, and so `gate_stage`, first sends a `"gate"` event with `file` None and nothing to print, whose data says how many files it runs at once ([API](api.md)).
+
+### App
+
+- The gate job reads and gates files at once, within its part of the memory free, 80% divided by `DN_WORKERS`, as flow jobs do. Its step line reads `Gating: 4 files at once` while the files run, and Cancel takes once the files running finish ([docs/app/contract.md](app/contract.md)).
+- The box plots tab has a **Box** / **Violin** switch. Violin draws each box of both box charts as a weighted Gaussian kernel density of the same sampled cells, each counted as its file's kept over sampled cells as the boxes count it, so a violin and its box agree whatever the files' sizes. The values are binned onto the drawn points as R's `density()` bins them, so a few far values, such as a saturated cell, can't hide the bulk. A bar from Q1 to Q3 and a dot at the median inside each violin are the box's own numbers, and the labels, hovers and tables keep the boxes' numbers. A row whose values are all equal keeps its box. The tab starts on Box and keeps its choice; reports keep box plots ([docs/app/cluster-panel.md](app/cluster-panel.md#violins)).
+- Each report card's side A is **Grouped**, **Separately** or **Both**. Grouped pools the ticked clusters into one comparison, as before. Separately makes one comparison per cluster against the same B, each on its own pages of the PDF, so clusters 1, 2, 3 and 4 against the rest of the run make four comparisons. Both, which every new card starts on, makes those and then the pooled one, so clusters 16 and 27 make 16 vs the rest of the run, 27 vs the rest of the run, then 16+27 vs the rest of the run. With B the rest of the run, each cluster is held against every other cluster, so every cluster in A against the rest is allowed Separately. The cap, the faults and Create PDF count the comparisons the report holds ([docs/app/report.md](app/report.md)).
+- A job page's **Cancel job** reads **Cancelling…** and is off from the click until the job ends, while the page stays open, and keeps the keyboard focus. A running job stops when the step it is on ends, and the button used to come back as soon as the page next drew the job's progress, so a click looked as if it did nothing.
+
 ## 0.1.0a9
 
 This release puts each cluster's cell count in the tables a run writes, and the app's Points switch counts the sample before it is drawn. It's on PyPI as `datanuggets-flow==0.1.0a9` and is the app image `ghcr.io/ron2k1/datanuggets-flow:0.1.0a9`. The `datanuggets` library and the dependencies are those of 0.1.0a3.

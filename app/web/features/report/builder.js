@@ -1,15 +1,18 @@
 // The report builder (docs/app/report.md): an optional title and the comparisons, each a card
-// with A's clusters and B's (the rest of the run, or clusters), the cells each side holds under
-// it, and the server's checks in its words. The draft lives in S.view['report:<rid>'], so it
-// outlives a redraw and the tab's closing. A tick or a radio updates the cards in place; adding,
-// removing or replacing cards redraws the form and puts the focus back on the control it was on.
+// with A's clusters, Grouped (one comparison), Separately (one per cluster) or Both (one per
+// cluster, then the pooled one), and B's (the rest of the run, or clusters), the cells each side
+// holds under it, and the server's checks in its words. Comparisons are counted and numbered as
+// sent, a Separately or Both card's one by one. The draft
+// lives in S.view['report:<rid>'], so it outlives a redraw and the tab's closing. A tick or a
+// radio updates the cards in place; adding, removing or replacing cards redraws the form and puts
+// the focus back on the control it was on.
 import { el, fill, toast } from '../../shared/dom.js';
 import { svg } from '../../shared/icons.js';
 import { REPORT_TITLE_MAX } from '../../shared/config.js';
 import { api } from '../../shared/api/index.js';
 import { EV } from '../../shared/events.js';
 import { emit, activity, addReport, reportsMax } from '../../shared/store.js';
-import { REST, sideName, sideLabel, titleOf, addEachVsRest, faults, titleFault, requestOf, reportTitle } from './sides.js';
+import { REST, sideName, sideLabel, sideAmount, modeOf, newCard, splits, expand, cardName, cardTitle, addEachVsRest, faults, expandedFaults, repeatCards, titleFault, requestOf, reportTitle } from './sides.js';
 
 export const draftOf = (S, rid) => S.view[`report:${rid}`] || (S.view[`report:${rid}`] = { title: '', list: [], tried: false, busy: false });
 
@@ -43,16 +46,29 @@ export function renderBuilder(host, { rid, P, draft, live, onCreated }) {
     html: svg('report') + '<span>Create PDF</span>', onclick: () => submit() });
   const fix = el('span', { class: 'rp-fix', id: `${base}-fix` });
 
-  // One comparison's card; update() re-reads the draft into it.
+  const sorted = s => [...s].sort((x, y) => x - y);
+  const lower = t => t[0].toLowerCase() + t.slice(1);
+  // One comparison's card; update() re-reads the draft into it. name: 'Comparison 4', or
+  // 'Comparisons 4 to 6' for a Separately or Both card, numbered among all the comparisons (sync
+  // sets it).
   function card(c, i) {
     const id = `${base}-c${i}`, noteA = `${id}-in-b`, noteB = `${id}-in-a`;
+    let name = `Comparison ${i + 1}`;
     const legend = el('legend', { class: 'rp-legend' });
     const flipA = (k, on) => { c.a = on ? [...c.a, k] : c.a.filter(x => x !== k); c.edited = true; update(); say(`A: ${countA.textContent}`); };
     const flipB = (k, on) => { c.b = on ? [...c.b, k] : c.b.filter(x => x !== k); c.edited = true; c.pickB = false; update(); say(`B: ${countB.textContent}`); };
     const aBoxes = ks.map(k => tick(`${id}-a${k}`, k, colour.get(k), c.a.includes(k), false, noteA, flipA));
     const bBoxes = ks.map(k => tick(`${id}-b${k}`, k, colour.get(k), c.b !== REST && c.b.includes(k), false, noteB, flipB));
     const countA = el('div', { class: 'rp-count' }), countB = el('div', { class: 'rp-count' });
-    const bList = el('div', { class: 'rp-ks', role: 'group', 'aria-label': `Comparison ${i + 1}, B's clusters` }, ...bBoxes);
+    const aList = el('div', { class: 'rp-ks', role: 'group', 'aria-label': `${name}, A's clusters` }, ...aBoxes);
+    const bList = el('div', { class: 'rp-ks', role: 'group', 'aria-label': `${name}, B's clusters` }, ...bBoxes);
+    // Grouped pools A's clusters into one comparison; Separately makes one per A cluster against
+    // the same B; Both makes those and then the pooled one (c.mode, sides.modeOf).
+    const mode = (value, text) => el('label', { class: 'check' }, el('input', {
+      type: 'radio', name: `${id}-a-mode`, id: `${id}-a-${value}`, value, checked: modeOf(c) === value,
+      // with one A cluster or none the mode changes nothing sent, so it is not an edit then
+      onchange: () => { c.mode = value; if (c.a.length > 1) c.edited = true; update(); say(legend.textContent); },
+    }), el('span', { text }));
     const kind = (value, text) => el('label', { class: 'check' }, el('input', {
       type: 'radio', name: `${id}-b`, id: `${id}-b-${value}`, value, checked: (c.b === REST) === (value === REST),
       onchange: () => {
@@ -64,33 +80,46 @@ export function renderBuilder(host, { rid, P, draft, live, onCreated }) {
       },
     }), el('span', { text }));
     const err = el('div', { class: 'note err rp-err', id: `${id}-err` });
-    const remove = el('button', { type: 'button', class: 'btn sm', id: `${id}-remove`, 'aria-label': `Remove comparison ${i + 1}`,
+    const remove = el('button', { type: 'button', class: 'btn sm', id: `${id}-remove`, 'aria-label': `Remove ${lower(name)}`,
       html: svg('trash') + '<span>Remove</span>', onclick: () => {
+        const gone = lower(name);
         draft.list.splice(i, 1);
         draft.error = null;
         redraw(draft.list.length ? `${base}-c${Math.min(i, draft.list.length - 1)}-remove` : `${base}-add`);
-        say(`Removed comparison ${i + 1}.`);
+        say(`Removed ${gone}.`);
       } });
     const node = el('fieldset', { class: 'rp-cmp', id, 'aria-describedby': `${id}-err` }, legend,
       el('div', { class: 'rp-sides' },
         el('fieldset', { class: 'rp-side' }, el('legend', { text: 'A: one or more clusters' }),
-          el('div', { class: 'rp-ks', role: 'group', 'aria-label': `Comparison ${i + 1}, A's clusters` }, ...aBoxes),
+          el('div', { class: 'rp-kind' }, mode('grouped', 'Grouped'), mode('separately', 'Separately'), mode('both', 'Both')),
+          aList,
           el('div', { class: 'rp-why', id: noteA, text: 'A cluster in B cannot be in A too.' }), countA),
         el('fieldset', { class: 'rp-side' }, el('legend', { text: 'B: what A is held against' }),
           el('div', { class: 'rp-kind' }, kind(REST, 'The rest of the run'), kind('clusters', 'Clusters')),
           bList, el('div', { class: 'rp-why', id: noteB, text: 'A cluster in A cannot be in B too.' }), countB)),
       el('div', { class: 'rp-card-foot' }, err, remove));
-    function sync(fault) {
-      legend.textContent = `Comparison ${i + 1}${c.a.length && (c.b === REST || c.b.length) ? `: ${titleOf([...c.a].sort((x, y) => x - y), c.b === REST ? REST : [...c.b].sort((x, y) => x - y))}` : ''}`;
+    function sync(fault, first, repeatShown) {
+      name = cardName(c, first);
+      legend.textContent = cardTitle(c, first);
+      aList.setAttribute('aria-label', `${name}, A's clusters`);
+      bList.setAttribute('aria-label', `${name}, B's clusters`);
+      remove.setAttribute('aria-label', `Remove ${lower(name)}`);
       aBoxes.forEach((lab, j) => { const box = lab.firstChild, off = c.b !== REST && c.b.includes(ks[j]); box.checked = c.a.includes(ks[j]); setOff(box, off, noteA); });
       // B's boxes are hidden while B is the rest, so none is off then (its note stays hidden)
       bBoxes.forEach((lab, j) => { const box = lab.firstChild, off = c.b !== REST && c.a.includes(ks[j]); box.checked = c.b !== REST && c.b.includes(ks[j]); setOff(box, off, noteB); });
       bList.hidden = c.b === REST;
-      countA.textContent = c.a.length ? sideLabel(P, [...c.a].sort((x, y) => x - y), c.a) : 'No cluster in A yet.';
-      countB.textContent = c.b === REST ? (c.a.length ? sideLabel(P, REST, c.a) : `${sideName(REST, true)}: every cluster not in A.`)
-        : c.b.length ? sideLabel(P, [...c.b].sort((x, y) => x - y), c.a) : 'No cluster in B yet.';
+      // Separately, each A cluster's own line, and the rest is every other cluster for each; Both
+      // adds the pooled line, and the rest against them together
+      const both = splits(c) && modeOf(c) === 'both';
+      countA.textContent = !c.a.length ? 'No cluster in A yet.'
+        : splits(c) ? [...sorted(c.a).map(k => sideLabel(P, [k], [k])), ...(both ? [sideLabel(P, sorted(c.a), c.a)] : [])].join('; ')
+          : sideLabel(P, sorted(c.a), c.a);
+      countB.textContent = c.b === REST ? (!c.a.length ? `${sideName(REST, true)}: every cluster not in A.`
+        : both ? `${sideName(REST, true)}: every other cluster, for each; against them together, ${sideAmount(P, REST, c.a)}.`
+          : splits(c) ? `${sideName(REST, true)}: every other cluster, for each.` : sideLabel(P, REST, c.a))
+        : c.b.length ? sideLabel(P, sorted(c.b), c.a) : 'No cluster in B yet.';
       const waiting = c.pickB && !draft.tried && c.a.length > 0;  // B's pick to come, A's done
-      const shown = fault && (c.edited || draft.tried) && !waiting ? fault : '';
+      const shown = fault && (c.edited || draft.tried || repeatShown) && !waiting ? fault : '';
       err.textContent = shown;
       node.classList.toggle('bad', !!shown);
     }
@@ -103,22 +132,31 @@ export function renderBuilder(host, { rid, P, draft, live, onCreated }) {
 
   function update() {
     const { each, whole } = faults(draft.list, ks, cap);
-    cards.forEach((cd, i) => cd.sync(each[i]));
+    // the comparisons the cards make, as sent, and the number of each card's first
+    const all = expand(draft.list), m = all.length;
+    const first = draft.list.map((_, i) => all.findIndex(e => e.card === i) + 1);
+    // a repeat shows once any card was edited: the edit that made it may be on another card
+    const rep = repeatCards(draft.list, ks), edited = draft.list.some(c => c.edited);
+    cards.forEach((cd, i) => cd.sync(each[i], first[i], rep[i] && edited));
     const tf = titleFault(draft.title), n = [...draft.title].length;
     count.textContent = `${n} of ${REPORT_TITLE_MAX} characters. Optional: without one, the PDF is called "${reportTitle(rid, null)}".`;
     titleErr.textContent = tf || '';
     title.classList.toggle('bad', !!tf);
-    wholeErr.textContent = draft.error || (draft.tried && whole) || '';
-    const bad = !!(whole || tf || each.some(Boolean)), wrong = each.filter(Boolean).length;
+    // The list's fault shows, as a card's does, after an edit or once Create PDF was tried: a tick
+    // in a Separately or Both card can pass the cap. Set only when it changes, so it is said once.
+    const shown = draft.error || ((draft.tried || draft.list.some(c => c.edited)) && whole) || '';
+    if (wholeErr.textContent !== shown) wholeErr.textContent = shown;
+    // the comparisons at fault, counted as sent, not the cards
+    const bad = !!(whole || tf || each.some(Boolean)), wrong = expandedFaults(draft.list, ks).filter(Boolean).length;
     fix.textContent = wrong ? `${wrong} comparison${wrong === 1 ? ' needs' : 's need'} a fix` : '';
-    addBtn.setAttribute('aria-disabled', String(draft.list.length >= cap));
+    addBtn.setAttribute('aria-disabled', String(m >= cap));
     const add = eachAdds();
     eachBtn.setAttribute('aria-disabled', String(!!add.why));
     if (add.over) eachBtn.setAttribute('aria-describedby', `${base}-cap`); else eachBtn.removeAttribute('aria-describedby');
     eachBtn.title = add.why || `Add a comparison of each cluster against the rest: ${add.n} more`;
     clear.hidden = !draft.list.length;
     create.setAttribute('aria-disabled', String(bad || draft.busy));
-    create.title = draft.busy ? 'Sending the report…' : bad ? 'Fix what is marked first.' : `Make a PDF of ${draft.list.length} comparison${draft.list.length === 1 ? '' : 's'}`;
+    create.title = draft.busy ? 'Sending the report…' : bad ? 'Fix what is marked first.' : `Make a PDF of ${m} comparison${m === 1 ? '' : 's'}`;
     return { each, whole, tf };
   }
 
@@ -136,10 +174,11 @@ export function renderBuilder(host, { rid, P, draft, live, onCreated }) {
     draft.busy = true;
     update();
     try {
-      const res = await api.startReport(rid, requestOf(draft.title, draft.list));
+      const body = requestOf(draft.title, draft.list), m = body.comparisons.length;
+      const res = await api.startReport(rid, body);
       addReport(res.report);
       emit(EV.jobStarted, { res, what: `report ${res.report.id} of run ${rid}`, open: false });
-      activity(`${rid}: report ${res.report.id} queued, ${draft.list.length} comparison${draft.list.length === 1 ? '' : 's'}`);
+      activity(`${rid}: report ${res.report.id} queued, ${m} comparison${m === 1 ? '' : 's'}`);
       say(`Report ${res.report.id} is being made.`);
       draft.tried = false;
       onCreated(res.report);
@@ -168,17 +207,17 @@ export function renderBuilder(host, { rid, P, draft, live, onCreated }) {
     text: ks.length > cap ? `${capText} This run has ${ks.length} clusters, so pick them one by one.` : capText });
   const addBtn = el('button', { type: 'button', class: 'btn', id: `${base}-add`, 'aria-describedby': `${base}-cap`,
     html: svg('plus') + '<span>Add comparison</span>', onclick: () => {
-      if (draft.list.length >= cap) { say(capText); return; }
-      draft.list.push({ a: [], b: REST });
+      if (expand(draft.list).length >= cap) { say(capText); return; }
+      draft.list.push(newCard());
       redraw(`${base}-c${draft.list.length - 1}-a${ks[0]}`);
-      say(`Added comparison ${draft.list.length}.`);
+      say(`Added comparison ${expand(draft.list).length}.`);
     } });
   // One comparison per cluster against the rest, ahead of the cards built by hand, which stay
   // (sides.addEachVsRest). Off, with why, when that passes the cap (trial: 24) or adds nothing.
   function eachAdds() {
     const list = addEachVsRest(draft.list, ks), n = list.filter(c => !draft.list.includes(c)).length;
-    const over = list.length > cap;
-    const why = over ? `That makes ${list.length} comparisons; a report holds at most ${cap} on this server.`
+    const m = expand(list).length, over = m > cap;
+    const why = over ? `That makes ${m} comparisons; a report holds at most ${cap} on this server.`
       : !n ? 'Each cluster against the rest is in the list already.' : null;
     return { list, n, over, why };
   }

@@ -67,9 +67,11 @@ Compare tabs.
 - The bar under the plot holds a cluster picker and **Open box plots**, which opens the tab on the
   picked cluster (the one clicked last, or the single selected cluster in the legend).
 - The tab closes like any other. The **+** menu opens it again (**Box plots:** and the run's id)
-  on the cluster it showed last, with the same marker split by group.
-- Its head has a cluster picker, which switches the cluster in place, and **Show in the plot**,
-  which opens the run's plot with that cluster selected.
+  on the cluster it showed last, with the same marker split by group and the same choice of boxes
+  or violins.
+- Its head has a **Box** / **Violin** switch (see [Violins](#violins)), a cluster picker, which
+  switches the cluster in place, and **Show in the plot**, which opens the run's plot with that
+  cluster selected.
 - The charts take the tab's width. From 960 px the markers' chart runs down the left half and the
   cells per group sit over the one-marker chart on the right; narrower, they stack in one column.
 
@@ -147,6 +149,62 @@ the same weights, so a marker's two boxes are on one footing.
   rest boxes and no arrows.
 - A run made with `cells_per_file = 0` has no `cells.csv`; the tab shows the counts and says why
   it has no boxes.
+
+## Violins
+
+**Violin** in the tab's head draws each box of both box charts as a violin of the same values: the
+cluster's sampled cells, the rest's or a group's, each counted as its file's `kept_f / sampled_f`
+cells, as for the boxes. **Box** draws the boxes again. A tab starts on Box and keeps its choice
+when it is closed and opened again from the **+** menu.
+
+A violin is a Gaussian kernel density of the values, drawn above and below its row, as wide as the
+box at its highest. The kernel density at `t`, with values `v_i`, weights `w_i` and `W` the sum of
+the weights, is
+
+    d(t) = sum_i w_i x exp(-((t - v_i) / h)^2 / 2) / (W x h x sqrt(2 pi))
+
+The bandwidth `h` is Silverman's rule on the weighted values:
+
+    h = 0.9 x min(sd, IQR / 1.34) x n_eff^(-1/5)
+
+with `sd` the weighted standard deviation (divided by `W`), `IQR` the box's Q3 - Q1 (the sd alone
+when the IQR is 0), and `n_eff = W^2 / sum_i w_i^2`, the effective number of values, which is the
+count when the weights are equal.
+
+The violin draws it at `G` points `g_k` evenly spaced from the smallest value to the largest, so a
+violin ends at its values: past its whiskers when values lie outside them, never past the data.
+The points are `h / 3` apart or closer, with at least 64 of them, unless that would take more than
+512: then there are 512 (`VIOLIN_GRID`; 512 is R's default for `density()`), further apart. The
+values are binned onto the points first, as R's `density()` bins them: each value's weight is
+split between the two points either side of it in proportion to how near it is to each, so `c_j`
+is the weight binned at `g_j` (linear binning;
+Wand, M. P. (1994), "Fast computation of multivariate kernel estimators", *Journal of
+Computational and Graphical Statistics* 3(4), 433-445). The density drawn at each point is the
+kernel sum over the points:
+
+    d(g_k) = sum_j c_j x exp(-((g_k - g_j) / h)^2 / 2) / (W x h x sqrt(2 pi))
+
+Binning keeps every value's weight in the violin. A few far values, such as a saturated cell in a
+run on raw values (cofactor 0), can stretch the range until the points are many bandwidths apart;
+the density taken at the points alone would then step over the cells' bulk and draw it as a line.
+Binned, the bulk keeps its share of the weight and is drawn as wide as that share. Where the points
+are `h / 3` apart, the drawn density is within 0.5% (in L1) of the kernel sum over the values
+themselves on every row of 20 or more sampled cells of the public runs r3 and r7, and within 0.8%
+on their rows of fewer, down to 7 sampled cells; the rows whose 512 points lie further apart are
+within 0.2%. It also costs one pass over the values and a kernel sum over the points for each
+point, at most 512 x 512 terms, where the kernel sum over the values took one pass over all of them
+for each point: far less for a row of thousands of cells.
+
+Inside each violin a bar runs from Q1 to Q3 and a dot marks the median: the box's own numbers. The
+label column, the hover labels, the line under the chart and the tables keep the boxes' numbers in
+both views; the whiskers, not drawn on a violin, are in its hover, which reaches from one whisker
+to the other. A row whose values are all equal (a saturated channel, say) has no spread and no
+density: it keeps its box, and the note under the chart says so. A row with too few sampled cells
+has neither.
+
+Plotly's own violin takes no weights, so it would disagree with the weighted box whenever the files
+differ in kept over sampled cells; the app draws each violin as a filled outline instead. Reports
+keep box plots: the PDF has no violins.
 
 ## Marker sizes by weight
 

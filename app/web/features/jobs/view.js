@@ -7,7 +7,7 @@ import { fmtDate, fmtDuration } from '../../shared/format.js';
 import { EV } from '../../shared/events.js';
 import { emit, subscribe, idOf, jobById, isGateJob, runById, getGate, reportOfJob } from '../../shared/store.js';
 import { registerView } from '../../shared/views.js';
-import { cancelJob, ensurePolling } from './poll.js';
+import { cancelJob, ensurePolling, isCancelling } from './poll.js';
 import { gateResults, runResults } from './results.js';
 
 const openTab = key => emit(EV.openTab, { key });
@@ -36,10 +36,10 @@ function nextStep(j) {
 
 function render(body, key, host) {
   const id = idOf(key);
-  let dead = false, lastSig = '', lastStatus = null, shown = null;
+  let dead = false, lastSig = '', lastAct = '', lastStatus = null, shown = null;
   const title = el('div', { class: 'doc-title' }), sub = el('div', { class: 'doc-sub' });
   const badge = el('span', { class: 'badge' });
-  const bar = el('i'), pctEl = el('span', { class: 'job-pct' }), stage = el('span', { class: 'muted' });
+  const bar = el('i'), pctEl = el('span', { class: 'job-pct' }), stageId = `job-${id}-stage`, stage = el('span', { class: 'muted', id: stageId });
   const progress = el('div', { class: 'progress', role: 'progressbar', 'aria-label': `Job ${id} progress`, 'aria-valuemin': '0', 'aria-valuemax': '1' }, bar);
   const live = el('div', { class: 'job-live' }, el('div', { class: 'job-live-row' }, pctEl, stage), progress);
   const err = el('div', { class: 'callout job-err', hidden: true });
@@ -69,10 +69,11 @@ function render(body, key, host) {
     const j = jobById(id);
     if (!j) { body.replaceChildren(el('div', { class: 'empty', text: `Job ${id} is not in this workspace.` })); return; }
     showResults(j);
-    const sig = JSON.stringify([j.status, j.progress, j.stage, j.message, j.log_tail, j.error]);
+    const active = ACTIVE.has(j.status);
+    const stopping = active && isCancelling(id);
+    const sig = JSON.stringify([j.status, j.progress, j.stage, j.message, j.log_tail, j.error, stopping]);
     if (sig === lastSig) return;
     lastSig = sig;
-    const active = ACTIVE.has(j.status);
     title.textContent = subject(j);
     sub.textContent = statusLine(j);
     badge.textContent = j.status;
@@ -83,7 +84,8 @@ function render(body, key, host) {
     bar.style.width = `${pct(p)}%`;
     progress.setAttribute('aria-valuenow', String(Math.round(p * 1000) / 1000));
     progress.setAttribute('aria-valuetext', `${pct(p)}%${j.stage ? `, ${j.stage}` : ''}`);
-    stage.textContent = [j.stage, j.message].filter(Boolean).join(' · ') || (j.status === 'queued' ? 'Waiting for a free worker.' : '');
+    stage.textContent = stopping ? 'Cancelling: the job stops when its current step ends.'
+      : [j.stage, j.message].filter(Boolean).join(' · ') || (j.status === 'queued' ? 'Waiting for a free worker.' : '');
     err.hidden = !j.error;
     err.textContent = j.error ? `${j.error.code}: ${j.error.message}` : '';
     fill(next, nextStep(j));
@@ -104,7 +106,18 @@ function render(body, key, host) {
       waited > 2000 ? [el('dt', { text: 'Queued for' }), el('dd', { text: fmtDuration(waited) })] : null,
       el('dt', { text: 'Finished' }), el('dd', { text: fmtDate(j.finished) }),
       j.started && j.finished ? [el('dt', { text: 'Took' }), el('dd', { class: 'strong', text: fmtDuration(span(j.started, j.finished)) })] : null);
-    fill(actions, active ? el('button', { type: 'button', class: 'btn danger', html: svg('close') + '<span>Cancel job</span>', onclick: e => { e.currentTarget.disabled = true; cancelJob(id); } }) : null);
+    // The button is built again only when it changes, so a progress redraw leaves the node, and a
+    // screen reader's focus on it, alone. aria-disabled, not disabled, so it keeps the keyboard
+    // focus through the click's redraw (as the report list's Cancel does); cancelJob drops a
+    // second click, and the stage line says why it is off.
+    const act = active ? (stopping ? 'stopping' : 'on') : 'off';
+    if (act !== lastAct) {
+      lastAct = act;
+      const focused = actions.contains(document.activeElement);
+      const cancel = active ? el('button', { type: 'button', class: 'btn danger', 'aria-disabled': stopping ? 'true' : null, 'aria-describedby': stopping ? stageId : null, html: svg('close') + `<span>${stopping ? 'Cancelling…' : 'Cancel job'}</span>`, onclick: () => cancelJob(id) }) : null;
+      fill(actions, cancel);
+      if (focused && cancel) cancel.focus();
+    }
   }
 
   body.append(el('div', { class: 'doc job' },

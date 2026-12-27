@@ -78,9 +78,13 @@ FLOW_N_JOBS = -1
 # FLOW_MEMORY_SHARE of the memory free when a pass starts, by an estimate of each one's peak: a
 # read holds about FLOW_READ_PEAK times its float64 events; one at a time where the memory free
 # can't be read. The calling thread waits for a file FLOW_WAIT_S at a time, asking the run's
-# cancel check in between, and the threads are named FLOW_THREAD_PREFIX
+# cancel check in between, and the threads are named FLOW_THREAD_PREFIX. The gate stage reads and
+# gates its files the same way, a file's peak its read and FLOW_GATE_WORK_BYTES per event for the
+# gate's own work: the two scatter channels it copies and the finder's arrays of one value per
+# event (its square-root coordinates, grid cells and masks)
 FLOW_MEMORY_SHARE = 0.8
 FLOW_READ_PEAK = 1.6
+FLOW_GATE_WORK_BYTES = 48
 FLOW_WAIT_S = 0.25
 FLOW_THREAD_PREFIX = "datanuggets-flow"
 FLOW_K = 8

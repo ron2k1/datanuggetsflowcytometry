@@ -172,9 +172,9 @@ def _parser() -> argparse.ArgumentParser:
         type=int,
         dest="n_jobs",
         metavar="JOBS",
-        help="cores the run uses, -1 for every one: up to this many files are read and made "
-        "into nuggets at once, the cores shared between them and their create_dn, and weighted "
-        "k-means uses them all; the results and output are the same for any "
+        help="cores the run uses, -1 for every one: up to this many files are read and gated, "
+        "and made into nuggets, at once, the cores shared between them and their create_dn, and "
+        "weighted k-means uses them all; the results and output are the same for any "
         f"(default: {cluster.n_jobs})",
     )
     channels = p.add_mutually_exclusive_group()
@@ -276,7 +276,8 @@ def _given(args, cls) -> list[str]:
 def _mode_rules(args) -> None:
     """Refuses a flag the mode can't use, before any setting is checked or file read: FCS paths
     or a gate setting with --from-gates, which reuses its folder's files and gates, and a
-    clustering setting or --pops with --gates-only, which stops before them."""
+    clustering setting or --pops with --gates-only, which stops before them. --jobs isn't one
+    there, since it sets how many files the gate stage reads at once too."""
     if args.from_gates is None and not args.paths:
         raise SystemExit("give FCS files or folders, or --from-gates GATES")
     if args.from_gates is not None and args.paths:
@@ -289,7 +290,8 @@ def _mode_rules(args) -> None:
             f"{cli_flag(gate[0])} sets the gate stage, and --from-gates reuses the gates in "
             f"{args.from_gates}; run --gates-only again to change it"
         )
-    cluster = _given(args, ClusterSettings) + ["pops"] * (args.pops is not None)
+    cluster = [name for name in _given(args, ClusterSettings) if name != "n_jobs"]
+    cluster += ["pops"] * (args.pops is not None)
     if args.gates_only and cluster:
         raise SystemExit(
             f"{cli_flag(cluster[0])} sets the clustering stage, which --gates-only stops before"

@@ -69,8 +69,11 @@ def test_create_report_is_the_box_plots_last_part_and_opens_the_builder_on_its_c
     assert part["html"].endswith("<span>Create report</span>")
     assert part["title"] == "Compare clusters of run r7 in a PDF"
     assert part["note"] == "A PDF of the box plots: pick the clusters to compare."
-    assert got["first"] == [["report:r7"], [{"a": [3], "b": "rest"}]]
-    assert got["again"] == [["report:r7", "report:r7"], [{"a": [3], "b": "rest"}]]  # seeded once
+    assert got["first"] == [["report:r7"], [{"a": [3], "b": "rest", "mode": "both"}]]
+    assert got["again"] == [
+        ["report:r7", "report:r7"],
+        [{"a": [3], "b": "rest", "mode": "both"}],
+    ]  # seeded once
 
 
 def test_the_link_to_a_runs_reports_opens_them_without_a_comparison(js):

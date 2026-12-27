@@ -200,6 +200,186 @@ def test_each_cluster_vs_the_rest_keeps_the_cards_built_by_hand(run):
     assert capped == [["1 vs 3", "2+4 vs 7"], "true", msg, msg]
 
 
+def test_separately_names_the_comparisons_it_makes(run):
+    """Separately, under A, makes one comparison per A cluster against the same B: the card's
+    legend names them, numbered among all the comparisons (the next card's follow on), the lines
+    under A and B count each cluster on its own, and Create PDF, Add comparison and Each cluster vs
+    the rest count the comparisons made, not the cards. Grouped puts it back as one comparison."""
+    got = run(
+        "const sides = await import('./features/report/sides.js');"
+        " const legend = i => byId(`rp-r3-c${i}`).find('rp-legend').textContent;"
+        " const counts = i => byId(`rp-r3-c${i}`).findAll('rp-count').map(n => n.textContent);"
+        " const draft = builder([{ a: [1, 2, 3], b: 'rest' }, { a: [4], b: [5] }], 4);"
+        " const create = byId('rp-r3-create'), add = byId('rp-r3-add'), each = byId('rp-r3-each');"
+        " const grouped = [legend(0), legend(1), create.title, add.getAttribute('aria-disabled'),"
+        " byId('rp-r3-c0-a-grouped').checked, byId('rp-r3-c0-a-separately').checked];"
+        " byId('rp-r3-c0-a-separately').click();"
+        " const split = [legend(0), legend(1), draft.list[0].mode, create.title, counts(0), live.textContent,"
+        " add.getAttribute('aria-disabled'), each.title];"
+        " const own = [1, 2, 3].map(k => sides.sideLabel(IN.P, [k], [k])).join('; ');"
+        " byId('rp-r3-c0-a-grouped').click();"
+        " const back = [legend(0), legend(1), draft.list[0].mode, create.title];"
+        " builder([{ a: [1, 2, 3], b: 'rest', mode: 'separately' }], 24); byId('rp-r3-each').click();"
+        " const all = [titles(draftOf(S, 'r3')), byId('rp-r3-create').title];"
+        " return [grouped, split, own, back, all];"
+    )
+    grouped, split, own, back, all_ = got
+    assert grouped == [
+        "Comparison 1: Clusters 1+2+3 vs the rest of the run", "Comparison 2: Cluster 4 vs Cluster 5",
+        "Make a PDF of 2 comparisons", "false", True, False,
+    ]  # fmt: skip
+    title = "Comparisons 1 to 3: clusters 1, 2, 3, each vs the rest of the run"
+    assert split[:4] == [title, "Comparison 4: Cluster 4 vs Cluster 5", "separately",
+                         "Make a PDF of 4 comparisons"]  # fmt: skip
+    assert split[4] == [own, "Rest of the run: every other cluster, for each."]
+    assert own.startswith("Cluster 1: ") and "; Cluster 3: 17,484 cells, 16.3%" in own
+    assert split[5] == title
+    assert split[6:] == [
+        "true",
+        "That makes 9 comparisons; a report holds at most 4 on this server.",
+    ]
+    assert back == [
+        "Comparison 1: Clusters 1+2+3 vs the rest of the run", "Comparison 2: Cluster 4 vs Cluster 5",
+        "grouped", "Make a PDF of 2 comparisons",
+    ]  # fmt: skip
+    assert all_ == [
+        ["4 vs rest", "5 vs rest", "6 vs rest", "7 vs rest", "8 vs rest", "1+2+3 vs rest"],
+        "Make a PDF of 8 comparisons",
+    ]
+
+
+def test_a_new_card_starts_on_both_each_cluster_then_together(run):
+    """A card Add comparison makes starts on Both: ticking clusters 1 and 3 makes three
+    comparisons, 1 vs the rest, 3 vs the rest, then 1+3 vs the rest. The line under A counts each
+    and then the pooled side, the line under B the rest against them together, and Create PDF
+    counts three. Separately makes two of them and Grouped the pooled one."""
+    got = run(
+        "const sides = await import('./features/report/sides.js');"
+        " const legend = i => byId(`rp-r3-c${i}`).find('rp-legend').textContent;"
+        " const counts = i => byId(`rp-r3-c${i}`).findAll('rp-count').map(n => n.textContent);"
+        " const draft = builder([]); byId('rp-r3-add').click();"
+        " const fresh = ['grouped', 'separately', 'both'].map(m => byId(`rp-r3-c0-a-${m}`).checked);"
+        " byId('rp-r3-c0-a1').click(); byId('rp-r3-c0-a3').click();"
+        " const both = [legend(0), counts(0), byId('rp-r3-create').title,"
+        " sides.requestOf('', draft.list).comparisons];"
+        " const lines = [[1], [3], [1, 3]].map(s => sides.sideLabel(IN.P, s, s)).join('; ');"
+        " const rest = sides.sideAmount(IN.P, 'rest', [1, 3]);"
+        " byId('rp-r3-c0-a-separately').click();"
+        " const sep = [legend(0), byId('rp-r3-create').title, live.textContent];"
+        " byId('rp-r3-c0-a-grouped').click(); const grp = [legend(0), byId('rp-r3-create').title];"
+        " return [fresh, both, lines, rest, sep, grp];"
+    )
+    fresh, both, lines, rest, sep, grp = got
+    assert fresh == [False, False, True]
+    title = "Comparisons 1 to 3: clusters 1, 3, each, then together, vs the rest of the run"
+    assert both[0] == title
+    assert both[1] == [
+        lines,
+        f"Rest of the run: every other cluster, for each; against them together, {rest}.",
+    ]
+    assert lines.startswith("Cluster 1: ") and "; Clusters 1+3: " in lines
+    assert both[2:] == [
+        "Make a PDF of 3 comparisons",
+        [{"a": [1], "b": "rest"}, {"a": [3], "b": "rest"}, {"a": [1, 3], "b": "rest"}],
+    ]  # fmt: skip
+    sep_title = "Comparisons 1 to 2: clusters 1, 3, each vs the rest of the run"
+    assert sep == [sep_title, "Make a PDF of 2 comparisons", sep_title]
+    assert grp == [
+        "Comparison 1: Clusters 1+3 vs the rest of the run",
+        "Make a PDF of 1 comparison",
+    ]
+
+
+def test_a_repeat_an_edit_makes_on_an_untouched_card_shows_at_once(run):
+    """Each cluster vs the rest gives one Both card per cluster. Ticking cluster 2 in card 1 makes
+    it 1, 2, then 1+2 against the rest, so card 2 (cluster 2 against the rest), which nobody
+    touched, now repeats comparison 2. The repeat shows on card 2 at once, so the marked card and
+    'needs a fix' agree; unticking puts the list back with no fault."""
+    got = run(
+        "builder([]); byId('rp-r3-each').click();"
+        " const fix = () => byId('rp-r3-fix').textContent;"
+        " const before = [card(0), card(1), fix()];"
+        " byId('rp-r3-c0-a2').click();"
+        " const after = [card(0), card(1), fix(), byId('rp-r3-create').title];"
+        " byId('rp-r3-c0-a2').click(); const back = [card(0), card(1), fix()];"
+        " return [before, after, back];"
+    )
+    clean = {"err": "", "bad": False}
+    before, after, back = got
+    assert before == [clean, clean, ""]
+    assert after == [
+        clean, {"err": "Comparison 4 repeats an earlier one.", "bad": True},
+        "1 comparison needs a fix", "Fix what is marked first.",
+    ]  # fmt: skip
+    assert back == [clean, clean, ""]
+
+
+def test_a_mode_on_a_card_with_one_cluster_or_none_is_not_an_edit(run):
+    """The mode radios come before A's boxes: picking one on a new card, or on a card of one
+    cluster, changes nothing sent, so the card shows no fault yet; a mode picked with two
+    clusters ticked is an edit."""
+    got = run(
+        "const draft = builder([]); byId('rp-r3-add').click();"
+        " byId('rp-r3-c0-a-grouped').click(); const blank = [card(0), !!draft.list[0].edited];"
+        " byId('rp-r3-c0-a3').click(); byId('rp-r3-c0-a3').click();"
+        " const ticked = [card(0), !!draft.list[0].edited];"
+        " builder([{ a: [1, 2], b: 'rest', mode: 'both' }]); byId('rp-r3-c0-a-separately').click();"
+        " return [blank, ticked, !!draftOf(S, 'r3').list[0].edited];"
+    )
+    blank, ticked, two = got
+    assert blank == [{"err": "", "bad": False}, False]
+    # a tick is an edit: the empty A shows once the tick is undone
+    assert ticked == [
+        {"err": "Comparison 1: choose at least one cluster for A.", "bad": True},
+        True,
+    ]
+    assert two is True
+
+
+def test_a_tick_past_the_cap_shows_the_cap_fault_at_once(run):
+    """A tick in a Separately card can take the list past the cap: the list's fault shows under
+    Create PDF at once, as a card's fault does after an edit, and goes when the tick is undone.
+    An empty list's fault still waits for Create PDF."""
+    got = run(
+        "builder([{ a: [1, 2, 3], b: 'rest' }, { a: [4], b: [5] }], 4);"
+        " const now = () => [byId('rp-r3-whole').textContent, byId('rp-r3-create').title];"
+        " byId('rp-r3-c0-a-separately').click(); const at = now();"
+        " byId('rp-r3-c0-a6').click(); const over = [...now(), live.textContent];"
+        " byId('rp-r3-c0-a6').click(); const back = now();"
+        " builder([]); const empty = byId('rp-r3-whole').textContent;"
+        " byId('rp-r3-create').click();"
+        " return [at, over, back, [empty, byId('rp-r3-whole').textContent]];"
+    )
+    cap = "comparisons is 5; this server allows at most 4."
+    at, over, back, empty = got
+    assert at == ["", "Make a PDF of 4 comparisons"]
+    assert over[:2] == [cap, "Fix what is marked first."]
+    assert over[2].startswith("A: Cluster 1: ")  # the tick's own line is still said
+    assert back == at
+    assert empty == ["", "Add at least one comparison."]
+
+
+def test_the_fix_line_counts_comparisons_not_cards(run):
+    """'N comparisons need a fix' beside Create PDF counts the comparisons at fault, as the
+    report holds them: both of a Separately card's comparisons repeat earlier ones, so it says 2
+    while the card shows the first; with only one of them at fault it says 1."""
+    got = run(
+        "builder([{ a: [1], b: 'rest' }, { a: [2], b: 'rest' }, { a: [1, 2], b: 'rest', mode: 'separately' }]);"
+        " const fix = () => byId('rp-r3-fix').textContent;"
+        " byId('rp-r3-create').click(); const both = [fix(), card(2)];"
+        " byId('rp-r3-c2-a-grouped').click(); const grouped = [fix(), card(2)];"
+        " builder([{ a: [1], b: 'rest' }, { a: [1, 2], b: 'rest', mode: 'separately' }]);"
+        " return [both, grouped, fix()];"
+    )
+    both, grouped, one = got
+    assert both == [
+        "2 comparisons need a fix",
+        {"err": "Comparison 3 repeats an earlier one.", "bad": True},
+    ]
+    assert grouped == ["", {"err": "", "bad": False}]
+    assert one == "1 comparison needs a fix"
+
+
 REPORT = {
     "id": "p2", "run_id": "r3", "created": "2026-11-30T19:22:00Z", "job": "j9", "title": None,
     "request": {"comparisons": [{"a": [1], "b": "rest"}]}, "progress": 0.0, "pages": None,

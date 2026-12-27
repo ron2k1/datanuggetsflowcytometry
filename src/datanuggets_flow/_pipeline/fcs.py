@@ -76,6 +76,17 @@ def read_ranges(path) -> tuple[list[str], list[float | None]]:
     return decode_ranges(fd.text)
 
 
+def _shape(path) -> tuple[int, int] | None:
+    """A file's events and channels, its $TOT and $PAR, from its TEXT segment alone, for the gate
+    stage's memory estimate; None when they can't be read so, for any reason, since the file's
+    own read then raises its error, in file order."""
+    try:
+        text = _flowio().FlowData(str(path), only_text=True).text
+        return int(text["tot"]), int(text["par"])
+    except Exception:  # noqa: BLE001 - the read raises it, at the file's turn
+        return None
+
+
 def read_fcs(path) -> tuple[np.ndarray, list[str], list[str]]:
     """A file's events, one column per channel, with each channel's $PnN name (P and its number
     when it has none) and $PnS label ('' when it has none). The events are flowio's, as stored: a
