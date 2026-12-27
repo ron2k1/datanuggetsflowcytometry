@@ -6,7 +6,7 @@ The reduction and the weighted clustering are the `datanuggets` library's. Its o
 
 ## CLI safeguards and boundaries
 
-1. **Each run needs a new output folder.** The default creates `outputs/flow-<timestamp>/` relative to the current directory. An existing `--out` path is refused, even if empty. A failed or cancelled run keeps its partial results with an `INCOMPLETE.txt` marker. Treat them as incomplete work and retry in a new folder.
+1. **Each run needs a new output folder.** The default creates `outputs/flow-<timestamp>-<id>/` relative to the current directory. An existing `--out` path is refused, even if empty. A failed or cancelled run keeps its partial results with an `INCOMPLETE.txt` marker. Treat them as incomplete work and retry in a new folder.
 2. **At least two distinct fluorescence channels are required.** The CLI checks this before asking for populations. Its PCA figure needs two components, and a one-dimensional workflow isn't supported.
 3. **Clustering needs at least three occupied pooled nuggets, and weighted k-means two per cluster.** Very small retained samples or `--dn-num2 2` on a single file can fall short. The CLI reports this before clustering. Weighted k-means, the default, needs twice `--k` occupied nuggets. It stops when there are fewer, and it stops when a start can't draw a partition that fills `--k` clusters. It never lowers `--k` for you. With too few nuggets, keep more cells, lower `--k`, or raise `--dn-num2`, which must stay below `--dn-num1`. When a start fails on a large pool, lower `--k` or use `--method tree`. More nuggets make that failure more likely, as [Weighted k-means starts](#weighted-k-means-starts) describes.
 

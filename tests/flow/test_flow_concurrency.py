@@ -186,25 +186,30 @@ def test_a_memory_share_outside_0_to_1_is_refused(gated, tmp_path, share):
 def test_files_finishing_in_any_order_change_nothing(
     gated, one_at_a_time, tmp_path, monkeypatch, close_figures
 ):
-    """Each file is read and its nuggets made the slower the earlier it comes, so the later files
-    finish first; the results still merge in file order."""
+    """Each of the first three files waits for the nuggets of the file after it, so the first four,
+    which run at once, finish last to first on a runner of any speed; the results still merge in
+    file order."""
+    monkeypatch.setattr(perfile, "cores", lambda: 20)
     local, finished, real = threading.local(), [], clustering.create_dn
+    made = [threading.Event() for _ in NAMES]
 
     def read(path):
         local.i = NAMES.index(Path(path).name)
-        time.sleep(0.02 * (len(NAMES) - local.i))
         return _read(path)
 
     def create_dn(x, **kwargs):
-        time.sleep(0.1 * (len(NAMES) - local.i))
+        if local.i < 3:
+            assert made[local.i + 1].wait(60)
         dn = real(x, **kwargs)
         finished.append(local.i)
+        made[local.i].set()
         return dn
 
     monkeypatch.setattr(clustering, "create_dn", create_dn)
     settings = ClusterSettings(**SMALL, n_jobs=4)
     assert_same_run(_run(gated, tmp_path / "out", settings, read), one_at_a_time["auto"])
-    assert sorted(finished) == list(range(len(NAMES))) and finished != sorted(finished)
+    assert sorted(finished) == list(range(len(NAMES)))
+    assert [i for i in finished if i < 4] == [3, 2, 1, 0]
 
 
 @pytest.mark.parametrize(
@@ -271,6 +276,7 @@ def test_no_more_files_than_at_once_are_read_and_held(gated, monkeypatch):
     monkeypatch.setattr(perfile, "cores", lambda: 20)
     lock, held, reads = threading.Lock(), {"now": 0, "peak": 0}, []
     real_kept, real_dn = perfile._kept_cells, clustering.create_dn
+    met, calls = threading.Barrier(3, timeout=60), []
 
     def freed():
         with lock:
@@ -286,7 +292,11 @@ def test_no_more_files_than_at_once_are_read_and_held(gated, monkeypatch):
         return x, rows
 
     def create_dn(x, **kwargs):
-        time.sleep(0.2)  # so the files at once overlap
+        with lock:
+            calls.append(1)
+            first = len(calls) <= 3
+        if first:  # the first three files are held at once, on a runner of any speed
+            met.wait()
         return real_dn(x, **kwargs)
 
     monkeypatch.setattr(perfile, "_kept_cells", kept_cells)

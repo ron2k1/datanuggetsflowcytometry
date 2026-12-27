@@ -1,6 +1,7 @@
 import csv
 import dataclasses
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -8,6 +9,7 @@ import pytest
 from datanuggets import RDraws
 
 from datanuggets_flow import pick
+from datanuggets_flow._pick import args as pick_args
 from datanuggets_flow._pick import prompt as pick_prompt
 from datanuggets_flow._pipeline import clustering, gating, stages
 from datanuggets_flow.pick import _fcs_paths, main, parse_pops, per_file, pick_events
@@ -293,6 +295,15 @@ def test_failed_run_is_marked_and_does_not_touch_previous_results(
 
 
 def test_default_runs_have_separate_folders_under_outputs(tmp_path, monkeypatch):
+    """Two runs started in one tick of the clock, here a clock that stands still, each get their
+    own folder."""
+
+    class Stopped(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 27, tzinfo=tz)
+
+    monkeypatch.setattr(pick_args, "datetime", Stopped)
     source = tmp_path / "202.fcs"
     source.touch()
     monkeypatch.chdir(tmp_path)

@@ -1,5 +1,13 @@
 # Release notes
 
+## 0.1.0a11
+
+This release gives every default run folder its own name. It's on PyPI as `datanuggets-flow==0.1.0a11` and is the app image `ghcr.io/ron2k1/datanuggets-flow:0.1.0a11`. The `datanuggets` library and the dependencies are those of 0.1.0a3, and the app is that of 0.1.0a10.
+
+### Fixed
+
+- A run without `--out` names its folder `outputs/flow-<timestamp>-<id>`, or `outputs/flow-gates-<timestamp>-<id>` with `--gates-only`, where the id is eight random hex digits. The name was the time alone, so two runs started in one tick of the clock, up to 16 ms on Windows with Python 3.12, chose the same folder and the second stopped with `output path already exists`. It never wrote into the first run's folder. `--out` is unchanged ([Outputs](cli.md#outputs)).
+
 ## 0.1.0a10
 
 This release gates several files at once, draws the app's box plots as violins on request, and lets a report compare clusters one at a time. It's on PyPI as `datanuggets-flow==0.1.0a10` and is the app image `ghcr.io/ron2k1/datanuggets-flow:0.1.0a10`. The `datanuggets` library and the dependencies are those of 0.1.0a3.

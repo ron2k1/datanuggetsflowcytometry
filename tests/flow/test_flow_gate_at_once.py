@@ -147,18 +147,20 @@ def test_every_gate_output_is_the_same_whatever_n_jobs(
 
 
 def test_files_finishing_in_any_order_change_nothing(files, one_at_a_time, tmp_path, close_figures):
-    """Each file is read the slower the earlier it comes, so the later files finish first; the
-    samples, events and warnings still come in file order."""
-    finished = []
+    """Each file's read waits for the file after it to be read, so the last is read first on a
+    runner of any speed; the samples, events and warnings still come in file order."""
+    finished, read_yet = [], [threading.Event() for _ in NAMES]
 
     def read(path):
         i = NAMES.index(Path(path).name)
-        time.sleep(0.03 * (len(NAMES) - i))
+        if i + 1 < len(NAMES):
+            assert read_yet[i + 1].wait(60)
         finished.append(i)
+        read_yet[i].set()
         return _read(path)
 
     assert_same_gates(_stage(files, tmp_path / "out", -1, read), one_at_a_time)
-    assert sorted(finished) == list(range(len(NAMES))) and finished != sorted(finished)
+    assert finished == list(reversed(range(len(NAMES))))
     assert not _flow_threads()
 
 
