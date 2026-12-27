@@ -23,6 +23,8 @@
 .cp-page > .cp-slot { border-top: 1px solid var(--line-soft); }
 .cp-tools { display: flex; align-items: center; gap: 8px; flex: none; }
 .cp-tools select { width: auto; height: 28px; font-size: 12.5px; padding: 0 8px; }
+/* The Box / Violin switch as tall as the cluster picker: 22 px buttons in its 2 px padding and border. */
+.cp-tools .seg button { height: 22px; }
 .cp-head { display: flex; align-items: center; gap: 10px; padding: 12px 20px 10px; border-bottom: 1px solid var(--line-soft); position: sticky; top: 0; z-index: 2; background: var(--panel); }
 .cp-head .sw { width: 14px; height: 14px; border-radius: 4px; flex: none; }
 .cp-title { flex: 1; min-width: 0; }

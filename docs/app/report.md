@@ -19,34 +19,55 @@ The Reports tab has the builder above and the run's reports below.
 
 ## The builder
 
-Each comparison is a card with two groups of checkboxes, one per cluster, each with its colour.
+Each card has two groups of checkboxes, one per cluster, each with its colour.
 
-- **A**: one or more clusters.
+- **A**: one or more clusters, **Grouped**, **Separately** or **Both**. Grouped pools them into
+  one comparison: "Comparison 1: Clusters 1+2+3 vs the rest of the run". Separately makes one
+  comparison per cluster, in cluster order, against the same B, each with its own pages in the
+  PDF: "Comparisons 1 to 3: clusters 1, 2, 3, each vs the rest of the run". Both, which every new
+  card starts on, makes those and then the pooled one: "Comparisons 1 to 4: clusters 1, 2, 3,
+  each, then together, vs the rest of the run". With B the rest of the run, each cluster is held
+  against every other cluster, and the pooled clusters against every cluster not among them.
 - **B**: the rest of the run (every cluster not in A), or one or more clusters.
 
 A cluster ticked on one side is off on the other, with a note that says why, so no comparison
 can put a cluster on both sides. While B is the rest of the run its clusters are hidden and none
 is off. Under each side a line gives its exact cells and its share of
 the run as the box plots tab counts them, from the nugget weights: "Clusters 2+4: 14,273 cells,
-13.3%".
+13.3%". Separately, the line under A gives each cluster's, and B the rest of the run reads
+"Rest of the run: every other cluster, for each." Both adds the pooled clusters' line under A,
+and B the rest of the run reads "Rest of the run: every other cluster, for each; against them
+together, 93,308 cells, 86.7%."
+
+Comparisons are counted as the report holds them: a Separately card of 3 clusters is 3
+comparisons and a Both card of 3 is 4, and the next card is numbered on from there. The cap,
+the fault messages, Create PDF and the buttons below count the same way.
 
 - **Add comparison** adds a card, up to the server's cap (`limits.report_comparisons_max` in
   `GET /config`).
 - **Each cluster vs the rest** adds one comparison per cluster against the rest, in cluster order,
-  ahead of the comparisons built by hand, which stay; a cluster already against the rest is not
-  added twice, and a card with no cluster on either side goes. It is off, with the reason, when
-  the list would pass the cap or every cluster is against the rest already.
+  ahead of the comparisons built by hand, which stay; a cluster already against the rest, on its
+  own or in a Separately or Both card, is not added twice, and a card with no cluster on either side
+  goes. It is off, with the reason, when the list would pass the cap or every cluster is against
+  the rest already.
 - **Remove** drops a card and **Clear** drops them all.
 - **Title** is optional: at most 120 characters, letters, numbers, spaces and punctuation. It is
   sent without its leading and trailing spaces, and a blank title is none.
 
 The builder checks the list as the server does and shows the server's own words, under the
 comparison at fault and once for the list: no comparison, more than the cap, an empty side, a
-cluster the run lacks, an empty rest (A holds every cluster), or a comparison that repeats an
-earlier one. The faults show after an edit or after Create PDF was tried; choosing Clusters for B
-leaves B empty for a pick, so its fault waits until a B cluster is ticked or Create PDF is tried.
+cluster the run lacks, an empty rest (A holds every cluster, Grouped, or in a Both card's
+pooled comparison), or a comparison that repeats an earlier one. A Separately or Both card shows
+the first fault among its comparisons. The faults show after an edit or after Create PDF was
+tried, so a tick in a Separately or Both card that passes the cap is marked at once; an empty
+list's fault waits for Create PDF, and choosing Clusters for B leaves B empty for a pick, so its
+fault waits until a B cluster is ticked or Create PDF is tried. A repeat shows once any card was
+edited, since a tick in one card can make another repeat it: with each cluster against the rest
+listed, ticking cluster 2 in cluster 1's Both card makes card 2 a repeat of its comparison 2.
+Picking a mode with one cluster in A or none changes nothing sent, so it is not an edit.
 An untitled report is named as its PDF is, "Run r1: cluster report", in the list too. Create PDF stays
-reachable by Tab while the list has faults, with "N comparisons need a fix" beside it. The
+reachable by Tab while the list has faults, with "N comparisons need a fix" beside it: a
+Separately card whose 3 comparisons all repeat earlier ones counts 3. The
 builder's state stays with the run's tab for the session, including the focus.
 
 ## Making the PDF
@@ -180,7 +201,7 @@ tests hold them to the web's code run in Node:
   built from `GET /plot` and `/cells`, and against `stats.js` on those payloads.
 - `app/tests/test_report_pdf.py`: the PDF read back, page by page, against `report.json`.
 - `app/tests/test_report_web.py`: the builder's names, live counts and every fault message against
-  the server's.
+  the server's, Separately and Both cards' as the request sends them.
 - `app/tests/test_report_builder_web.py`: the builder and the run's reports drawn on r3 in Node,
   and the + menu's Reports entries.
 

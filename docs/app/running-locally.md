@@ -103,8 +103,8 @@ All settings are environment variables (`-e NAME=value` on `docker run`, or `env
 | `DN_DATA_DIR` | `/data` | workspaces and job files |
 | `DN_WEB_DIR` | `/app/app/web` | the page in the image |
 | `DN_DEMO_DIR` | `/app/app/demo` | the folder the app reads demos from. The image has no such folder, so the app lists no demos |
-| `DN_WORKERS` | local: min(2, CPUs); trial: 1 | jobs that run at the same time; each flow job's files at once plan within 80% / `DN_WORKERS` of the memory free |
-| `DN_JOBS` | local: -1 (all cores); trial: 1 | cores one analysis uses: the files it reads and makes into nuggets at once, and their `create_dn` and the clustering (the CLI's `--jobs`) |
+| `DN_WORKERS` | local: min(2, CPUs); trial: 1 | jobs that run at the same time; each gate and flow job's files at once plan within 80% / `DN_WORKERS` of the memory free |
+| `DN_JOBS` | local: -1 (all cores); trial: 1 | cores one analysis uses: the files it reads and gates, and reads and makes into nuggets, at once, and their `create_dn` and the clustering (the CLI's `--jobs`) |
 | `DN_COOKIE_SECURE` | `0` | `1` adds `Secure` to the trial cookie (set it behind HTTPS) |
 | `DN_TRUST_PROXY` | `0` | `1` takes the client address from `X-Real-IP` (only behind a proxy you run) |
 | `DN_DOCKER_COMMAND` | the image command above, at this version | the run command "Run it locally" shows |

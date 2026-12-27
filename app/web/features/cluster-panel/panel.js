@@ -4,14 +4,16 @@
 // pooled, beside the rest of the run's; and one marker's box for the cluster, each group in it
 // and the rest. Charts are Plotly boxes from stats.js's numbers (no points), coloured like
 // Compare's groups; the rest's boxes are hollow, apart from the reference group's filled grey.
-// Each box carries its numbers (numbers.js): median [Q1, Q3] beside it, a hover label over it,
-// its cell count in the key or its row, and a table under each box chart.
+// The tab's Box / Violin switch (st.shape) draws each box as a violin of the same weighted values
+// instead, with the box's quartiles and median in it. Each box carries its numbers (numbers.js):
+// median [Q1, Q3] beside it, a hover label over it, its cell count in the key or its row, and a
+// table under each box chart; a violin carries its box's.
 import { el } from '../../shared/dom.js';
 import { fmtInt, fmtNum, hexA } from '../../shared/format.js';
 import { share } from '../../shared/cells.js';
 import { BOX_MIN_CELLS } from '../../shared/config.js';
 import { plotTheme, baseLayout, groupColor, fileColor, PLOT_MONO } from '../../shared/plot-base.js';
-import { counts, cellWeights, boxes, level } from './stats.js';
+import { counts, cellWeights, boxes, density, level } from './stats.js';
 import { boxLabel, boxHover, hoverPoints, MARKER_HEAD, markerRows, PART_HEAD, partRows } from './numbers.js';
 
 const CONFIG = { responsive: false, displaylogo: false, displayModeBar: false, scrollZoom: false };
@@ -33,6 +35,9 @@ const partColor = (T, p) => (p.gi != null ? groupColor(T, p.gi) : fileColor(T, p
 const ARROW = { high: ' ↑', low: ' ↓', mid: '' };
 const SAYS = { high: 'higher than the rest of the run', low: 'lower than the rest of the run', mid: "inside the rest's middle half" };
 const quartiles = s => `median ${fmtNum(s.median)}, quartiles ${fmtNum(s.q1)} to ${fmtNum(s.q3)}`;
+// The note under each box chart in violin mode, and its line when some row keeps its box.
+const VIOLIN_SAYS = "Violins are weighted densities (Gaussian kernel, Silverman's bandwidth) trimmed to their values; the bar runs Q1 to Q3 and the dot is the median.";
+const FLAT_SAYS = 'Rows whose values are all equal have no spread and keep their box.';
 
 // Horizontal boxes at rows ys, one per stats object in S, filled with color or hollow. Plotly
 // labels a box's five numbers separately, piled over each other on a horizontal box, so the
@@ -44,6 +49,45 @@ const boxTrace = (ys, S, color, { hollow = false, width = 0.6 } = {}) => ({
   lowerfence: S.map(s => s.lo), upperfence: S.map(s => s.hi),
   fillcolor: hollow ? 'rgba(0,0,0,0)' : hexA(color, 0.32), line: { color, width: hollow ? 1.4 : 1.2 },
 });
+// A violin at row y from its density v (stats.js density): the density above and below the row,
+// half of width either side where it is highest, closed at the smallest and largest values; filled
+// or hollow as boxTrace's boxes. Like them, it skips hover. The outline runs out along the top edge
+// and back along the bottom, then to its first point again: fill 'toself' closes the fill, not the
+// line, which would leave the smallest value's end open.
+const violinTrace = (y, v, color, { hollow = false, width = 0.6 } = {}) => {
+  const half = width / 2, top = Math.max(...v.d), back = v.d.slice().reverse();
+  const upper = v.d.map(d => y - (half * d) / top);
+  return {
+    type: 'scatter', mode: 'lines', x: [...v.at, ...v.at.slice().reverse(), v.at[0]],
+    y: [...upper, ...back.map(d => y + (half * d) / top), upper[0]],
+    fill: 'toself', fillcolor: hollow ? 'rgba(0,0,0,0)' : hexA(color, 0.32), line: { color, width: hollow ? 1.4 : 1.2 },
+    hoverinfo: 'skip', showlegend: false,
+  };
+};
+// Rows [{ y, s, v }] of one colour: those with a density v as violins, the others as boxes, in one
+// trace as before the switch. In box mode no row has a density.
+const shapeTraces = (rows, color, opts = {}) => {
+  const boxed = rows.filter(r => !r.v);
+  return [
+    ...(boxed.length ? [boxTrace(boxed.map(r => r.y), boxed.map(r => r.s), color, opts)] : []),
+    ...rows.filter(r => r.v).map(r => violinTrace(r.y, r.v, color, opts)),
+  ];
+};
+// The box's middle inside each violin of rows [{ y, s, color }]: a bar Q1 to Q3 in the row's
+// colour (one trace per colour, the rows' bars apart), and a dot at the median, filled with the
+// plot's background.
+function innerTraces(rows, T) {
+  if (!rows.length) return [];
+  const bars = [...new Set(rows.map(r => r.color))].map(color => {
+    const mine = rows.filter(r => r.color === color);
+    return { type: 'scatter', mode: 'lines', x: mine.flatMap(r => [r.s.q1, r.s.q3, null]), y: mine.flatMap(r => [r.y, r.y, null]),
+      line: { color, width: 3 }, hoverinfo: 'skip', showlegend: false };
+  });
+  return [...bars, {
+    type: 'scatter', mode: 'markers', x: rows.map(r => r.s.median), y: rows.map(r => r.y), hoverinfo: 'skip', showlegend: false,
+    marker: { symbol: 'circle', size: 6, color: T.bg, line: { color: rows.map(r => r.color), width: 1.5 } },
+  }];
+}
 // Invisible points whisker to whisker along each box of items [{ y, s, hover }] (numbers.js).
 const hoverTrace = items => ({
   type: 'scatter', mode: 'markers', ...hoverPoints(items), showlegend: false,
@@ -77,13 +121,23 @@ const numTable = (head, body) => el('div', { class: 'cp-table' }, el('table', {}
 
 // Draws ctx.cluster's box plots into box and returns the cleanup that frees its charts.
 // ctx: { P, st, cluster, color(c), cells, cellsWhy, column(j), label(j, short), units, tools }:
-// tools are the head's controls, at its right. It keeps the marker split by group in st.boxMarker.
-// Each section has a class (cp-counts, cp-markers, cp-one) the tab's grid places it by.
+// tools are the head's controls, at its right. It keeps the marker split by group in st.boxMarker,
+// and draws violins for st.shape 'violin'. Each section has a class (cp-counts, cp-markers, cp-one)
+// the tab's grid places it by.
 export function renderPanel(box, ctx) {
   const { P, st, cluster: c } = ctx;
   const n = counts(P, c), colour = ctx.color(c);
   const charts = [];
   let dead = false;
+  // In violin mode, a box's density, found once per box on its first draw (key names the box);
+  // null draws the box: box mode, no box, or values all equal.
+  const violin = st.shape === 'violin', dens = new Map();
+  const violinOf = (key, vals, s) => {
+    if (!violin || !s) return null;
+    if (!dens.has(key)) dens.set(key, density(vals.xs, vals.ws, s));
+    return dens.get(key);
+  };
+  const shapeSays = rows => (violin ? VIOLIN_SAYS + (rows.some(r => r.s && !r.v) ? ` ${FLAT_SAYS}` : '') : '');
   const boxText = (name, s, k, cells) => `${name}\n${quartiles(s)}, whiskers ${fmtNum(s.lo)} to ${fmtNum(s.hi)} · ${fmtInt(cells)} cells · ${fmtInt(k)} sampled`;
   // The row under the pointer: a pair's boxes sit SHIFT either side of it.
   const rowOf = ev => { const p = ev && ev.points && ev.points[0]; return p && Number.isFinite(p.y) ? Math.round(p.y) : null; };
@@ -142,7 +196,8 @@ export function renderPanel(box, ctx) {
   // 2 and 3 need the sampled cells.
   const markers = P.columns.map((_, j) => j);
   const sec2 = (...kids) => el('section', { class: 'cp-sec cp-markers' }, el('h4', { text: `Markers: cluster ${c} and the rest` }), ...kids);
-  const B = ctx.cells ? (w => markers.map(j => boxes(P, ctx.cells, ctx.column(j), c, w)))(cellWeights(P, ctx.cells)) : null;
+  // The boxes keep their values for the violins only in violin mode (stats.js boxes).
+  const B = ctx.cells ? (w => markers.map(j => boxes(P, ctx.cells, ctx.column(j), c, w, violin)))(cellWeights(P, ctx.cells)) : null;
   const sampled = B && B.length ? B[0].n : 0, restN = B && B.length ? B[0].restN : 0;
   if (!B) {
     secs.push(sec2(el('div', { class: 'note', text: ctx.cellsWhy === 'loading' ? 'Loading the sampled cells…'
@@ -154,6 +209,9 @@ export function renderPanel(box, ctx) {
     if (!(st.boxMarker >= 0 && st.boxMarker < markers.length)) st.boxMarker = 0;
     const hasRest = B[0].rest != null;
     const tick = j => ctx.label(j, true) + (ARROW[level(B[j].all, B[j].rest)] || '');
+    // Each marker's rows as drawn: the cluster's, then the rest's.
+    const mine = markers.map(j => ({ y: j - (hasRest ? SHIFT : 0), s: B[j].all, v: violinOf(`${j}:all`, B[j].allVals, B[j].all) }));
+    const rest = hasRest ? markers.map(j => ({ y: j + SHIFT, s: B[j].rest, v: violinOf(`${j}:rest`, B[j].restVals, B[j].rest) })) : [];
     // Each marker's row: the cluster's box above, the rest's hollow box below; ↑ or ↓ on a marker
     // whose cluster median leaves the rest's middle half.
     const all = chart(T => {
@@ -162,12 +220,14 @@ export function renderPanel(box, ctx) {
         ...(hasRest ? [{ y: j + SHIFT, s: B[j].rest, ink: T.fg3, hover: boxHover(`${ctx.label(j)}, rest of the run`, B[j].rest, B[j].restN, n.total - n.cells) }] : []),
       ]);
       const col = labelColumn(at, T);
+      const inner = [...mine.map(r => ({ ...r, color: colour })), ...rest.map(r => ({ ...r, color: T.fg3 }))].filter(r => r.v);
       return {
         data: [
-          boxTrace(markers.map(j => j - (hasRest ? SHIFT : 0)), B.map(b => b.all), colour, { width: hasRest ? NARROW : 0.6 }),
-          hasRest ? boxTrace(markers.map(j => j + SHIFT), B.map(b => b.rest), T.fg3, { hollow: true, width: NARROW }) : null,
+          ...shapeTraces(mine, colour, { width: hasRest ? NARROW : 0.6 }),
+          ...shapeTraces(rest, T.fg3, { hollow: true, width: NARROW }),
+          ...innerTraces(inner, T),
           hoverTrace(at),
-        ].filter(Boolean),
+        ],
         // The scale on top: this chart runs to a row per marker, taller than the window.
         layout: { height: 30 + (hasRest ? PAIR : ROW) * markers.length, margin: { ...BOX_MARGIN, t: 24, b: 6, r: col.r }, annotations: col.annotations,
           xaxis: axis(T, null, { side: 'top' }), yaxis: rows(T, markers.map(tick)) },
@@ -183,7 +243,9 @@ export function renderPanel(box, ctx) {
       hasRest ? el('span', { class: 'ki' }, el('span', { class: 'kd hollow' }), `Rest of the run · ${fmtInt(n.total - n.cells)} cells`) : null);
     secs.push(sec2(key, all.box, numTable(MARKER_HEAD, markerRows(markers.map(tick), B)), el('div', { class: 'note', text:
       `${fmtInt(sampled)} sampled of the cluster's ${fmtInt(n.cells)} cells, ${fmtInt(restN)} sampled of the rest's ${fmtInt(n.total - n.cells)} cells, each counted as its file's kept over sampled cells. `
-      + `Values: ${ctx.units}. Boxes are weighted quartiles; whiskers reach the last value within 1.5 IQR. Beside each box: its median [Q1, Q3]; hover a box for all its numbers. `
+      + `Values: ${ctx.units}. ${violin
+        ? `${shapeSays([...mine, ...rest])} The quartiles are weighted; the whiskers in the hover reach the last value within 1.5 IQR. Beside each violin: its median [Q1, Q3]; hover a violin for all its numbers. `
+        : 'Boxes are weighted quartiles; whiskers reach the last value within 1.5 IQR. Beside each box: its median [Q1, Q3]; hover a box for all its numbers. '}`
       + `${hasRest ? "↑ or ↓: the cluster's median is above the rest's upper quartile or below its lower one. " : `The rest has fewer than ${BOX_MIN_CELLS} sampled cells, so it has no box. `}`
       + `${ps.length ? `Click a marker to split it by ${unit} below.` : ''}` })));
 
@@ -191,18 +253,22 @@ export function renderPanel(box, ctx) {
     if (ps.length) {
       // Its rows, top to bottom: the cluster, each group or file in it, the rest. Every row
       // shows its cells, exact, and its sampled cells; s is null where too few fell there for a box.
-      const oneRows = b => [
-        { label: `Cluster ${c}`, name: `Cluster ${c}, all ${unit}s`, s: b.all, n: b.n, cells: n.cells },
-        ...b.parts.map((p, i) => ({ label: p.label, name: `${p.label} in cluster ${c}`, s: p.stats, n: p.n, cells: n.parts[i].count, part: p })),
-        ...(b.rest ? [{ label: 'Rest of the run', name: 'Rest of the run', s: b.rest, n: b.restN, cells: n.total - n.cells, rest: true }] : []),
-      ];
+      // v: the row's density in violin mode (the cluster's and the rest's as in the markers chart).
+      const oneRows = j => { const b = B[j]; return [
+        { label: `Cluster ${c}`, name: `Cluster ${c}, all ${unit}s`, s: b.all, n: b.n, cells: n.cells, v: mine[j].v },
+        ...b.parts.map((p, i) => ({ label: p.label, name: `${p.label} in cluster ${c}`, s: p.stats, n: p.n, cells: n.parts[i].count, part: p,
+          v: violinOf(`${j}:part${i}`, p.vals, p.stats) })),
+        ...(b.rest ? [{ label: 'Rest of the run', name: 'Rest of the run', s: b.rest, n: b.restN, cells: n.total - n.cells, rest: true, v: rest[j].v }] : []),
+      ]; };
       const one = chart(T => {
-        const R = oneRows(B[st.boxMarker]);
-        const at = R.map((r, y) => ({ ...r, y, ink: r.rest ? T.fg3 : T.fg, hover: r.s ? boxHover(r.name, r.s, r.n, r.cells) : '' })).filter(r => r.s);
+        const R = oneRows(st.boxMarker);
+        const at = R.map((r, y) => ({ ...r, y, ink: r.rest ? T.fg3 : T.fg, color: r.rest ? T.fg3 : r.part ? partColor(T, r.part) : colour,
+          hover: r.s ? boxHover(r.name, r.s, r.n, r.cells) : '' })).filter(r => r.s);
         const col = labelColumn(at, T);
         return {
           data: [
-            ...at.map(r => boxTrace([r.y], [r.s], r.rest ? T.fg3 : r.part ? partColor(T, r.part) : colour, { hollow: !!r.rest })),
+            ...at.flatMap(r => shapeTraces([r], r.color, { hollow: !!r.rest })),
+            ...innerTraces(at.filter(r => r.v), T),
             hoverTrace(at),
           ],
           // t: room above the plot area for the heads of the label column and of the row names.
@@ -210,11 +276,13 @@ export function renderPanel(box, ctx) {
             xaxis: axis(T, null), yaxis: rows(T, R.map(r => `${clip(r.label)} (${fmtInt(r.cells)} · ${fmtInt(r.n)})`)) },
         };
       }, '', y => {
-        const R = oneRows(B[st.boxMarker]), r = y != null && R[y] && R[y].s ? R[y] : R[0];
+        const R = oneRows(st.boxMarker), r = y != null && R[y] && R[y].s ? R[y] : R[0];
         return boxText(r.name, r.s, r.n, r.cells);
       });
       const oneTable = el('div');
-      const fillTable = () => oneTable.replaceChildren(numTable(PART_HEAD, partRows(oneRows(B[st.boxMarker]))));
+      const fillTable = () => oneTable.replaceChildren(numTable(PART_HEAD, partRows(oneRows(st.boxMarker))));
+      const shapeNote = el('div', { class: 'note' });
+      const shapeText = () => { shapeNote.textContent = shapeSays(oneRows(st.boxMarker)); };
       const few = el('div', { class: 'note' });
       const fewText = () => {
         const out = B[st.boxMarker].parts.filter(p => !p.stats).map(p => p.label);
@@ -222,11 +290,12 @@ export function renderPanel(box, ctx) {
       };
       const sel = el('select', { 'aria-label': `Marker to split by ${unit}`, onchange: e => pick(+e.target.value) },
         ...markers.map(j => el('option', { value: String(j), selected: j === st.boxMarker, text: ctx.label(j) })));
-      const pick = j => { st.boxMarker = j; sel.value = String(j); fewText(); fillTable(); all.out.textContent = all.read(null); plot(one); };
+      const pick = j => { st.boxMarker = j; sel.value = String(j); fewText(); shapeText(); fillTable(); all.out.textContent = all.read(null); plot(one); };
       all.click = pick;
       fewText();
+      shapeText();
       fillTable();
-      secs.push(el('section', { class: 'cp-sec cp-one' }, el('h4', {}, `One marker by ${unit}`, sel), one.box, oneTable, few));
+      secs.push(el('section', { class: 'cp-sec cp-one' }, el('h4', {}, `One marker by ${unit}`, sel), one.box, oneTable, shapeNote, few));
     }
   }
 

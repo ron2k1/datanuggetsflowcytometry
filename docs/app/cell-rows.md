@@ -245,9 +245,9 @@ server-wide: a request waits up to 60 seconds for the read and is then refused w
 request for a table being read waits and takes it from memory. Before reading a file the server
 estimates the memory the read of the table's cells in it holds at its peak, as the package
 estimates a run's read, and refuses with 503 `busy` when it is more than the read's part of the
-memory free now: the package's share, 80%, divided between the flow jobs the server runs at once
-(`DN_WORKERS`) and the one table read, so the read never plans on more than the part each flow
-job plans its files within (80% / `DN_WORKERS`): `Reading 190.fcs (upload u1) for its
+memory free now: the package's share, 80%, divided between the jobs the server runs at once
+(`DN_WORKERS`) and the one table read, so the read never plans on more than the part each gate
+or flow job plans its files within (80% / `DN_WORKERS`): `Reading 190.fcs (upload u1) for its
 cells needs about 3,000 MB of memory, and the server has 1,000 MB to spare now; try again in a
 moment.` Where the free memory can't be read it reads. The per-address limits answer 429
 `rate_limited` with `Retry-After`: `Too many cells

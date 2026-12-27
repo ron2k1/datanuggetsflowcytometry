@@ -496,6 +496,12 @@ A gate takes files from one dataset." `<a>` and `<b>` are the uploads' `name`s. 
 more remain. A file with fewer than two colour channels is, like any file, in one dataset with the
 files that have the same colour channels; it gates, and the cluster step refuses it in the run's
 job (param `channels`).
+The gate job reads and gates as many files at once as `DN_JOBS`, the files and 0.8 / `DN_WORKERS`
+of the memory free allow. Its first event is `"gate"` with `file` None, an empty message and data
+`{"files", "at_once"}`, sent before any file is read; the worker sets the bar to `PROGRESS_START`
+with the progress message `Gating: w files at once` (`Gating: one file at a time` for one) and logs
+`Gating: w of n files at once` (or the one-file line). Each file's `"gate"` event then moves the bar with
+`Gated file i of n` and logs its lines, in file order.
 
 `GET /flow/gates/{gid}` -> 200 `Gate`:
 ```json
@@ -890,8 +896,8 @@ a fill counted, until one of its files changes on disk or the run is deleted.
 | `DN_DEMO_DIR` | `<repo>/app/demo`; `/app/app/demo` in the image | demo manifest and data; the image has no such folder, so `GET /demos` lists none |
 | `HOST` | `127.0.0.1`; image sets `0.0.0.0` | bind address |
 | `PORT` | `8000` | bind port |
-| `DN_WORKERS` | trial 1, local min(2, cpu count) | ProcessPoolExecutor(spawn) size; each flow job's files at once plan within 0.8 / `DN_WORKERS` of the memory free |
-| `DN_JOBS` | trial 1, local -1 | ClusterSettings.n_jobs / CLI --jobs: files at once, sharing the cores with create_dn |
+| `DN_WORKERS` | trial 1, local min(2, cpu count) | ProcessPoolExecutor(spawn) size; each gate and flow job's files at once plan within 0.8 / `DN_WORKERS` of the memory free |
+| `DN_JOBS` | trial 1, local -1 | ClusterSettings.n_jobs / CLI --jobs: files at once, gated and made into nuggets, sharing the cores with create_dn |
 | `DN_COOKIE_SECURE` | `0` | `Secure` cookie flag |
 | `DN_TRUST_PROXY` | `0` | `1`: client IP from `X-Real-IP` |
 | `DN_DOCKER_COMMAND` | `docker_command` in 3.2 | the run command "Run it locally" shows |

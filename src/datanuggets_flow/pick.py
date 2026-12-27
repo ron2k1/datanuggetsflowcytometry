@@ -38,7 +38,7 @@ import numpy as np
 from datanuggets import DataNuggetWarning
 
 from datanuggets_flow import pipeline, state
-from datanuggets_flow._defaults import FLOW_GATE_DPI, FLOW_RUN_NAME
+from datanuggets_flow._defaults import FLOW_GATE_DPI, FLOW_N_JOBS, FLOW_RUN_NAME
 
 # the flags' and the prompt's helpers, and pipeline's parse_pops and pick_events, are importable
 # from here as before
@@ -178,16 +178,20 @@ def _print_drawn(folder: Path, *names: str) -> None:
         print(f"{DRAWN[name]} {folder / name}")
 
 
-def _gate_files(paths, settings, out, plt) -> tuple[list[pipeline.Sample], GateSettings]:
-    """The one-shot run's gate step: each file gated by pipeline.gate_files, its populations
-    printed as it goes, then the density grid, local maxima and the peak each Pop grows from
-    drawn on one figure, local_maxima.png, the one the populations are chosen from. gates.png
-    waits for the choice. The samples, and settings with the channels the step settled on."""
+def _gate_files(
+    paths, settings, out, plt, n_jobs: int = FLOW_N_JOBS
+) -> tuple[list[pipeline.Sample], GateSettings]:
+    """The one-shot run's gate step: each file gated by pipeline.gate_files, up to n_jobs (--jobs)
+    files at once, its populations printed in file order, then the density grid, local maxima and
+    the peak each Pop grows from drawn on one figure, local_maxima.png, the one the populations
+    are chosen from. gates.png waits for the choice. The samples, and settings with the channels
+    the step settled on."""
     from datanuggets_flow.figures import local_maxima_figure, save_figures
 
-    samples = pipeline.gate_files(
-        paths, settings, read=_read, ranges=_ranges, on_event=_print_event
-    )
+    with _printed_warnings():  # "always", so a worker's repeat of a warning's text isn't dropped
+        samples = pipeline.gate_files(
+            paths, settings, read=_read, ranges=_ranges, on_event=_print_event, n_jobs=n_jobs
+        )
     settings = pipeline.on_channels(settings, samples[0]["pnn"])
     channels = (settings.fsc, settings.ssc)
     figs = {"local_maxima.png": local_maxima_figure(samples, channels=channels, figure=plt.figure)}
@@ -259,18 +263,20 @@ def _run(args) -> None:
     cluster = groups_for(args, cluster, len(paths))
     with _marked(out):
         if stop:  # nothing is asked between the figures, so the library's stage writes the folder
-            pipeline.gate_stage(
-                paths,
-                out,
-                gate,
-                read=_read,
-                ranges=_ranges,
-                on_event=_print_event,
-                figure=plt.figure,
-            )
+            with _printed_warnings():
+                pipeline.gate_stage(
+                    paths,
+                    out,
+                    gate,
+                    read=_read,
+                    ranges=_ranges,
+                    on_event=_print_event,
+                    figure=plt.figure,
+                    n_jobs=cluster.n_jobs,
+                )
             _print_drawn(out, *DRAWN)
         else:
-            samples, gate = _gate_files(paths, gate, out, plt)
+            samples, gate = _gate_files(paths, gate, out, plt, cluster.n_jobs)
             _choose_channels(samples, args.channels, args.exclude_channels)
             chosen = _choose_pops(samples, args.pops, plt, not args.no_show)
             _draw_gates(samples, gate, plt, out)

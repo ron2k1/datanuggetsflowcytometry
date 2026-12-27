@@ -10,7 +10,7 @@ export const PLOT_FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-ser
 export const PLOT_MONO = 'ui-monospace, "Cascadia Code", Menlo, Consolas, monospace';
 
 const TOKENS = {
-  fg: '--plot-fg', fg2: '--plot-fg-2', fg3: '--plot-fg-3', line: '--plot-line', grid: '--plot-grid',
+  fg: '--plot-fg', fg2: '--plot-fg-2', fg3: '--plot-fg-3', line: '--plot-line', grid: '--plot-grid', bg: '--plot-bg',
   hover: '--plot-hover', paneX: '--plot-pane-x', paneY: '--plot-pane-y', paneZ: '--plot-pane-z',
   ink: '--plot-ink', ref: '--plot-ref', accent: '--accent', dim: '--plot-dim', ghost: '--plot-ghost',
 };
@@ -19,7 +19,7 @@ let memo = null;
 
 /**
  * The current theme's plot colours, read from the tokens once per theme.
- * @returns {{fg: string, fg2: string, fg3: string, line: string, grid: string, hover: string,
+ * @returns {{fg: string, fg2: string, fg3: string, line: string, grid: string, bg: string, hover: string,
  *   paneX: string, paneY: string, paneZ: string, ink: string, ref: string, accent: string,
  *   dim: string, ghost: string, seq: [number, string][], div: [number, string][]}}
  */

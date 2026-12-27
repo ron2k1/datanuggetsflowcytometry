@@ -297,7 +297,7 @@ def test_a_few_events_past_the_range_are_left_out_of_the_grid():
     assert got["n_events"] == n + 7 and got["masks"].shape == (n + 7, want["masks"].shape[1])
     assert np.array_equal(got["masks"][:n], want["masks"]) and not got["masks"][n:].any()
     note = "  7 events past the range of FSC-A or SSC-A are left out of every population"
-    assert note in lines[0]
+    assert note in lines[1]  # lines[0] is the gate's plan event, which has nothing to print
     (stretched,) = gate_files([Path("a.fcs")], GateSettings(), read=read, ranges=None)
     assert not np.array_equal(stretched["masks"][:n], want["masks"])
 

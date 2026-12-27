@@ -652,3 +652,109 @@ def test_gates_only_refuses_groups(tmp_path):
     with pytest.raises(SystemExit) as e:
         main([str(tmp_path), "--gates-only", "--groups", "a", "--no-show"])
     assert e.value.code == "--groups sets the clustering stage, which --gates-only stops before"
+
+
+def _two_files(tmp_path, monkeypatch):
+    """Two stand-in files read as 202's, in tmp_path / "in"."""
+    folder = tmp_path / "in"
+    folder.mkdir()
+    for name in ("a.fcs", "b.fcs"):
+        (folder / name).write_bytes(b"")
+    monkeypatch.setattr(pick, "read_fcs", read_202)
+    return folder
+
+
+def test_gates_only_takes_jobs(tmp_path, monkeypatch, close_figures):
+    """--jobs sets how many files the gate stage reads at once too, so --gates-only takes it."""
+    folder, out = _two_files(tmp_path, monkeypatch), tmp_path / "gates"
+    main([str(folder), "--gates-only", "--jobs", "2", "--no-show", "--out", str(out)])
+    assert (out / "gates.json").is_file()
+    assert not (out / "INCOMPLETE.txt").exists()
+
+
+@pytest.mark.parametrize("mode", ["one-shot", "gates-only"])
+def test_same_named_files_each_print_their_warning_whatever_jobs(
+    tmp_path, monkeypatch, capsys, close_figures, mode
+):
+    """Two files of one name in two folders each warn with the same text, as a spillover matrix
+    gives it. The gate step prints both lines in file order at --jobs 2 as at --jobs 1: the
+    command sets "always" for DataNuggetWarning around it, so a worker thread's second warning of
+    the same text isn't dropped by Python's once-per-place default. The cores are pinned and the
+    reads' threads recorded, so --jobs 2 reads both files on worker threads wherever it runs."""
+    import threading
+    import warnings
+
+    from datanuggets import DataNuggetWarning
+
+    from datanuggets_flow import pipeline
+    from datanuggets_flow._pipeline import perfile
+
+    monkeypatch.setattr(perfile, "cores", lambda: 20)
+    threads = []
+    paths = []
+    for day in ("day1", "day2"):
+        (tmp_path / day).mkdir()
+        paths.append(tmp_path / day / "Specimen_001.fcs")
+        paths[-1].write_bytes(b"")
+
+    def read(path):
+        threads.append(threading.current_thread().name)
+        warnings.warn(f"{Path(path).name} has a spillover matrix", DataNuggetWarning, stacklevel=2)
+        return read_202(path)
+
+    monkeypatch.setattr(pipeline, "read_fcs", read)
+    monkeypatch.setattr(pipeline, "read_ranges", lambda path: ([], []))
+    if mode == "one-shot":
+        monkeypatch.setattr(pick, "_choose_channels", lambda *a: (_ for _ in ()).throw(_Stop()))
+
+    def printed(jobs):
+        out = tmp_path / f"out{jobs}"
+        argv = [*map(str, paths), "--no-show", "--out", str(out), "--jobs", jobs]
+        if mode == "one-shot":
+            with pytest.raises(_Stop):
+                main([*argv, "--pops", "1"])
+        else:
+            main([*argv, "--gates-only"])
+        return [line for line in capsys.readouterr().out.splitlines() if line.startswith("warning")]
+
+    one = printed("1")
+    assert one == ["warning: Specimen_001.fcs has a spillover matrix"] * 2
+    assert threads == [threading.current_thread().name] * 2
+    threads.clear()
+    assert printed("2") == one
+    assert len(threads) == 2 and all(t.startswith("datanuggets-flow_") for t in threads)
+
+
+@pytest.mark.parametrize(("flags", "n_jobs"), [(["--jobs", "3"], 3), ([], -1)])
+@pytest.mark.parametrize("mode", ["one-shot", "gates-only"])
+def test_the_one_shot_and_gates_only_gate_with_the_jobs_given(
+    tmp_path, monkeypatch, close_figures, mode, flags, n_jobs
+):
+    """The one-shot run's gate_files and --gates-only's gate_stage read the files up to --jobs at
+    once, every core without it. The one-shot run stops once its files are gated."""
+    from datanuggets_flow import pipeline
+
+    folder, out = _two_files(tmp_path, monkeypatch), tmp_path / "out"
+    seen = []
+
+    def recorder(stage):
+        def called(*args, **kwargs):
+            seen.append(kwargs.get("n_jobs"))
+            result = stage(*args, **kwargs)
+            if mode == "one-shot":
+                raise _Stop
+            return result
+
+        return called
+
+    name = "gate_files" if mode == "one-shot" else "gate_stage"
+    monkeypatch.setattr(pipeline, name, recorder(getattr(pipeline, name)))
+    argv = [str(folder), "--no-show", "--out", str(out), *flags]
+    argv += ["--pops", "1"] if mode == "one-shot" else ["--gates-only"]
+    if mode == "one-shot":
+        with pytest.raises(_Stop):
+            main(argv)
+    else:
+        main(argv)
+        assert (out / "gates.json").is_file()
+    assert seen == [n_jobs]

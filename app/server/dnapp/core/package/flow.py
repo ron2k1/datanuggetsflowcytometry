@@ -105,10 +105,34 @@ def run_transform(record: Mapping) -> dict:
 # ---- stages (worker only) -----------------------------------------------------------------
 
 
-def gate_stage(paths: Sequence[Path], out: Path, settings, *, on_event: Callable) -> None:
+def gate_stage(
+    paths: Sequence[Path],
+    out: Path,
+    settings,
+    *,
+    on_event: Callable,
+    n_jobs: int = -1,
+    check: Callable[[], None] | None = None,
+    jobs_at_once: int = 1,
+) -> None:
+    """The package's gate stage, reading and gating up to n_jobs files at once (-1 for one per
+    core), so check, the job's cancel check, is also asked before each file starts and, with files
+    at once, while it waits for one, not only at each event. As cluster_stage's passes, the files
+    at once of each of the jobs_at_once jobs the server runs at once hold at most the package's
+    FLOW_MEMORY_SHARE over that many of the memory free, and the outputs are the same bits."""
+    from datanuggets_flow._defaults import FLOW_MEMORY_SHARE
     from datanuggets_flow.pipeline import gate_stage as stage
 
-    stage(list(paths), out, settings, on_event=on_event)
+    share = FLOW_MEMORY_SHARE / max(1, jobs_at_once)
+    stage(
+        list(paths),
+        out,
+        settings,
+        on_event=on_event,
+        n_jobs=n_jobs,
+        check=check,
+        memory_share=share,
+    )
 
 
 def load_gates(folder: Path):
