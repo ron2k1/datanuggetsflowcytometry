@@ -9,7 +9,7 @@ abstract: >-
   reduces the populations you keep to weighted data nuggets and clusters the
   nuggets of every file together.
 type: software
-version: 0.1.0a10
+version: 0.1.0a11
 date-released: "2026-12-27"
 authors:
   - given-names: Ronil

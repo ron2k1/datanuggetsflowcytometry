@@ -6,7 +6,7 @@
 
 A run does everything at once, or in two stages: `--gates-only` gates the files and saves the gates, and `--from-gates` chooses populations from them and clusters, as [Staged runs](#staged-runs) describes.
 
-`python -m pip install "datanuggets-flow==0.1.0a10"` installs the command with flowio, matplotlib, pandas and scikit-learn. In a clone, `uv sync` installs them and `uv run datanuggets-flow` runs it. The [quickstart](quickstart.md#a-first-datanuggets-flow-run) walks through a first run.
+`python -m pip install "datanuggets-flow==0.1.0a11"` installs the command with flowio, matplotlib, pandas and scikit-learn. In a clone, `uv sync` installs them and `uv run datanuggets-flow` runs it. The [quickstart](quickstart.md#a-first-datanuggets-flow-run) walks through a first run.
 
 > **Experimental workflow.** Each run creates a fresh folder under `outputs/` by default. Existing output paths are refused, and unfinished runs retain an `INCOMPLETE.txt` marker. Choose at least two distinct fluorescence channels and enough retained cells to make at least three occupied nuggets.
 
@@ -55,7 +55,7 @@ A `--from-gates` run takes no paths. It reads the files its gate folder records,
 | --- | --- | --- |
 | `--gates-only` | off | Gate the files, draw `local_maxima.png` and `gates.png`, save the gates in `--out` and stop, without asking |
 | `--from-gates GATES` | none | Choose populations over the figures of `GATES`, a `--gates-only` folder, and cluster its files, which must not have changed |
-| `--out OUT` | `outputs/flow-<timestamp>`, or `outputs/flow-gates-<timestamp>` with `--gates-only` | New output folder, relative to the current directory. Existing paths are refused, including empty folders |
+| `--out OUT` | `outputs/flow-<timestamp>-<id>`, or `outputs/flow-gates-<timestamp>-<id>` with `--gates-only` | New output folder, relative to the current directory. Existing paths are refused, including empty folders |
 | `--fsc FSC` | the first file's forward scatter | The channel the gate takes across, described above |
 | `--ssc SSC` | the first file's side scatter | The channel the gate takes up |
 | `--disc {reference,peak}` | `reference` | The area rule the gates use, described below |
@@ -301,7 +301,7 @@ Each mode refuses the flags it can't use before any file is read or folder made:
 
 ### Outputs
 
-Figures and tables share one run folder: `outputs/flow-<timestamp>/` by default, or a new folder chosen with `--out`. Paths are relative to the current directory, so run from the folder that should hold `outputs/`.
+Figures and tables share one run folder: `outputs/flow-<timestamp>-<id>/` by default, or a new folder chosen with `--out`. Paths are relative to the current directory, so run from the folder that should hold `outputs/`.
 
 | File | Contents |
 | --- | --- |

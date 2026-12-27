@@ -7,6 +7,7 @@ import argparse
 from dataclasses import fields, replace
 from datetime import UTC, datetime
 from pathlib import Path
+from secrets import token_hex
 
 from datanuggets_flow import pipeline
 from datanuggets_flow._defaults import (
@@ -15,6 +16,7 @@ from datanuggets_flow._defaults import (
     FLOW_COFACTOR_AUTO,
     FLOW_COFACTOR_FLOOR,
     FLOW_GATES_NAME,
+    FLOW_ID_BYTES,
     FLOW_METHODS,
     FLOW_OUT_DIR,
     FLOW_RUN_NAME,
@@ -341,9 +343,11 @@ def groups_for(args, cluster: ClusterSettings, n_files: int) -> ClusterSettings:
 
 
 def _out(args, name: str) -> Path:
-    """--out, or a folder under FLOW_OUT_DIR named for the UTC time by the pattern name, so each
-    run has its own."""
-    return Path(args.out) if args.out else Path(FLOW_OUT_DIR) / datetime.now(UTC).strftime(name)
+    """--out, or a folder under FLOW_OUT_DIR named for the UTC time by the pattern name and a
+    random id, so runs started in one tick of the clock, up to 16 ms on Windows, have their own."""
+    if args.out:
+        return Path(args.out)
+    return Path(FLOW_OUT_DIR) / f"{datetime.now(UTC).strftime(name)}-{token_hex(FLOW_ID_BYTES)}"
 
 
 def _check_args(args) -> tuple[list[Path], GateSettings, Path]:

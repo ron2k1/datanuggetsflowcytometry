@@ -7,10 +7,10 @@
 Use Python 3.12 or newer. The package installs where `datanuggets` does: Windows x64, Apple silicon Macs running macOS 12 or newer, and Linux x86-64 or ARM64 with glibc 2.27 or newer.
 
 ```sh
-python -m pip install "datanuggets-flow==0.1.0a10"
+python -m pip install "datanuggets-flow==0.1.0a11"
 ```
 
-This also installs `datanuggets`, flowio, pandas, matplotlib and scikit-learn. `0.1.0a10` is a pre-release, and naming the version tells pip to install it.
+This also installs `datanuggets`, flowio, pandas, matplotlib and scikit-learn. `0.1.0a11` is a pre-release, and naming the version tells pip to install it.
 
 ## A first datanuggets-flow run
 
@@ -18,7 +18,7 @@ This also installs `datanuggets`, flowio, pandas, matplotlib and scikit-learn. `
 datanuggets-flow path/to/fcs_folder
 ```
 
-1. **Run from the folder that should hold `outputs/`.** Each run creates a new `outputs/flow-<timestamp>/` folder for its figures and tables. An optional `--out` must name a new folder, and an existing path is refused. A failed or cancelled run leaves an `INCOMPLETE.txt` marker beside any partial results.
+1. **Run from the folder that should hold `outputs/`.** Each run creates a new `outputs/flow-<timestamp>-<id>/` folder for its figures and tables. An optional `--out` must name a new folder, and an existing path is refused. A failed or cancelled run leaves an `INCOMPLETE.txt` marker beside any partial results.
 2. **Inspect the gates.** The command shows the candidate populations and their counts. You choose populations for each file. The same population number needn't name the same cells in another file.
 3. **Review the clustered results.** The kept events are reduced per file, and their nuggets are clustered together. Examine the tables and figures before you read a cluster as a cell type.
 

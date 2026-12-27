@@ -175,11 +175,14 @@ def test_check_is_asked_before_each_job_with_one_worker():
 
 def test_ordered_results_yields_in_index_order_when_later_jobs_finish_first():
     n, finished, caller = 5, [], threading.get_ident()
+    done = [threading.Event() for _ in range(n)]
 
     def job(i):
         def run(stop):
-            time.sleep((n - i) * 0.08)
+            if i + 1 < n:  # each job waits for the one after it
+                assert done[i + 1].wait(60)
             finished.append(i)
+            done[i].set()
             return i
 
         return run
@@ -195,6 +198,7 @@ def test_ordered_results_yields_in_index_order_when_later_jobs_finish_first():
 
 def test_at_most_workers_jobs_run_at_once_and_each_starts_when_a_slot_frees():
     lock, gauge, started, ended = threading.Lock(), {"now": 0, "peak": 0}, {}, {}
+    met = threading.Barrier(3, timeout=60)
 
     def job(i):
         def run(stop):
@@ -202,6 +206,8 @@ def test_at_most_workers_jobs_run_at_once_and_each_starts_when_a_slot_frees():
                 gauge["now"] += 1
                 gauge["peak"] = max(gauge["peak"], gauge["now"])
                 started[i] = time.perf_counter()
+            if i < 3:  # the first three run at once, on a runner of any speed
+                met.wait()
             time.sleep(0.03 * (1 + i % 3))
             with lock:
                 gauge["now"] -= 1
@@ -322,7 +328,9 @@ def test_closing_the_generator_aborts_joins_and_never_starts_pending():
 
     gen = perfile.ordered_results([job(i) for i in range(10)], 2)
     assert next(gen) == 0
-    time.sleep(0.1)
+    deadline = time.monotonic() + 60
+    while len(started) < 3 and time.monotonic() < deadline:  # both files after it are running
+        time.sleep(0.01)
     gen.close()
     assert not _flow_threads()
     assert sorted(started) == [0, 1, 2]

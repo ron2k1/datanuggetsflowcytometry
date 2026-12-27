@@ -114,6 +114,7 @@ FLOW_LEGACY_DRAWS = "numpy"
 FLOW_OUT_DIR = "outputs"
 FLOW_RUN_NAME = "flow-%Y%m%d-%H%M%S-%fZ"
 FLOW_GATES_NAME = "flow-gates-%Y%m%d-%H%M%S-%fZ"
+FLOW_ID_BYTES = 4  # the random id after a default folder's time, two hex digits a byte
 FLOW_SPILL_TOL = 1e-3  # how far from the identity a file's spillover matrix may be before a warning
 FLOW_GATE_DPI = 110  # local_maxima.png and gates.png
 FLOW_RESULT_DPI = 150  # the clustering's figures
